@@ -55,8 +55,8 @@ export function RotatePrompt({ onDismiss }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#050912]/96 backdrop-blur-md p-6 text-center">
-      <div className="max-w-xs w-full ow-panel-strong rounded-2xl p-6 shadow-2xl border border-amber-400/35 flex flex-col items-center gap-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#050912]/96 backdrop-blur-md p-4 ow-safe-top ow-safe-bottom ow-safe-x text-center">
+      <div className="max-w-xs w-full max-h-[92dvh] overflow-y-auto ow-panel-strong rounded-2xl p-5 sm:p-6 shadow-2xl border border-amber-400/35 flex flex-col items-center gap-4">
         <div className="relative w-20 h-20 rounded-2xl bg-sky-500/10 border border-sky-400/30 flex items-center justify-center">
           <Smartphone className="w-11 h-11 text-amber-300 animate-ow-rotate" />
         </div>

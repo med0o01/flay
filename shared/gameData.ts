@@ -12,15 +12,59 @@ export type FlightPhase = 'hangar' | 'runway' | 'flight' | 'destroyed';
 
 export type CameraViewMode = 'chase' | 'front' | 'orbit';
 
-export interface RoomSummary {
+export type MatchMode = 'solo' | 'multi';
+
+export type MatchStatus = 'waiting' | 'active' | 'ended';
+
+export interface PilotLockInfo {
+  pilotId: PilotId;
+  playerId: string;
+  name: string;
+  matchId: string;
+  mode: MatchMode;
+}
+
+export interface MatchPlayerSummary {
   id: string;
-  title: string;
-  players: number;
-  spectators?: number;
+  name: string;
+  pilotId: PilotId;
+  isHost: boolean;
+  score: number;
+  kills: number;
+  deaths: number;
+  phase: FlightPhase;
+  eliminated: boolean;
+  survivedSeconds: number;
+  cratesCollected: number;
+  eliminatedByName?: string;
+  eliminatedAt?: number | null;
+}
+
+export interface MatchSummary {
+  id: string;
+  hostId: string;
   hostName: string;
-  inFlight: number;
-  pilots: PilotId[];
-  playerNames: string[];
+  mode: MatchMode;
+  status: MatchStatus;
+  players: MatchPlayerSummary[];
+  maxPlayers: number;
+  createdAt: number;
+  startedAt: number | null;
+  initialPlayerCount: number;
+}
+
+export interface MatchResultSummary {
+  matchId: string;
+  mode: MatchMode;
+  endedReason: 'last_standing' | 'host_ended' | 'solo_ended' | 'empty';
+  winnerId: string | null;
+  winnerName: string | null;
+  winnerPilotId: PilotId | null;
+  durationSeconds: number;
+  totalPlayers: number;
+  totalEliminations: number;
+  results: MatchPlayerSummary[];
+  events: KillFeedEntry[];
 }
 
 export interface BoostRingDef {

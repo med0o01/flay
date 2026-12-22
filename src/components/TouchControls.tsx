@@ -11,6 +11,7 @@ interface Props {
   phase: 'runway' | 'flight';
   onStick: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
+  onPinchZoom: (delta: number) => void;
   onFire: (active: boolean) => void;
   onAim: (active: boolean) => void;
   onBoost: (active: boolean) => void;
@@ -30,6 +31,7 @@ export function TouchControls({
   phase,
   onStick,
   onLookDelta,
+  onPinchZoom,
   onFire,
   onAim,
   onBoost,
@@ -42,8 +44,8 @@ export function TouchControls({
 }: Props) {
   const stickRef = useRef<HTMLDivElement | null>(null);
   const stickPointerId = useRef<number | null>(null);
-  const lookPointerId = useRef<number | null>(null);
-  const lastLookRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const lookPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchDistRef = useRef<number | null>(null);
   const [knob, setKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [firing, setFiring] = useState(false);
 
@@ -75,31 +77,53 @@ export function TouchControls({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 select-none">
-      {/* Wide unobstructed center drag-to-aim touch zone */}
-      {phase === 'flight' && (
-        <div
-          className="pointer-events-auto absolute inset-x-0 top-14 bottom-32 touch-joystick-zone"
-          onPointerDown={(e) => {
-            if (lookPointerId.current !== null) return;
-            lookPointerId.current = e.pointerId;
-            lastLookRef.current = { x: e.clientX, y: e.clientY };
+      {/* Wide unobstructed center drag-to-aim & two-finger pinch-to-zoom zone */}
+      <div
+        className="pointer-events-auto absolute inset-x-0 top-14 bottom-32 touch-joystick-zone"
+        onPointerDown={(e) => {
+          lookPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          try {
             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          }}
-          onPointerMove={(e) => {
-            if (lookPointerId.current !== e.pointerId) return;
-            const dx = e.clientX - lastLookRef.current.x;
-            const dy = e.clientY - lastLookRef.current.y;
-            lastLookRef.current = { x: e.clientX, y: e.clientY };
+          } catch {
+            // ignore
+          }
+          if (lookPointersRef.current.size === 2) {
+            const pts = Array.from(lookPointersRef.current.values());
+            pinchDistRef.current = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          }
+        }}
+        onPointerMove={(e) => {
+          const prev = lookPointersRef.current.get(e.pointerId);
+          if (!prev) return;
+          const dx = e.clientX - prev.x;
+          const dy = e.clientY - prev.y;
+          lookPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+          if (lookPointersRef.current.size >= 2) {
+            const pts = Array.from(lookPointersRef.current.values());
+            const currDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            if (pinchDistRef.current !== null) {
+              const delta = (pinchDistRef.current - currDist) * 0.095;
+              onPinchZoom(delta);
+            }
+            pinchDistRef.current = currDist;
+          } else if (phase === 'flight' && lookPointersRef.current.size === 1) {
             onLookDelta(dx, dy);
-          }}
-          onPointerUp={(e) => {
-            if (lookPointerId.current === e.pointerId) lookPointerId.current = null;
-          }}
-          onPointerCancel={() => {
-            lookPointerId.current = null;
-          }}
-        />
-      )}
+          }
+        }}
+        onPointerUp={(e) => {
+          lookPointersRef.current.delete(e.pointerId);
+          if (lookPointersRef.current.size < 2) {
+            pinchDistRef.current = null;
+          }
+        }}
+        onPointerCancel={(e) => {
+          lookPointersRef.current.delete(e.pointerId);
+          if (lookPointersRef.current.size < 2) {
+            pinchDistRef.current = null;
+          }
+        }}
+      />
 
       {/* Left side: movement only. Camera and balance stay here, clear of combat controls. */}
       <div
@@ -168,10 +192,13 @@ export function TouchControls({
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
+                try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
                 onClimb(true);
               }}
               onPointerUp={() => onClimb(false)}
+              onPointerLeave={() => onClimb(false)}
               onPointerCancel={() => onClimb(false)}
+              onLostPointerCapture={() => onClimb(false)}
               aria-label="ارتفاع"
               className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-sky-400/55 text-sky-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
             >
@@ -182,10 +209,13 @@ export function TouchControls({
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
+                try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
                 onDescend(true);
               }}
               onPointerUp={() => onDescend(false)}
+              onPointerLeave={() => onDescend(false)}
               onPointerCancel={() => onDescend(false)}
+              onLostPointerCapture={() => onDescend(false)}
               aria-label="نزول"
               className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-white/25 text-slate-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
             >
@@ -223,10 +253,13 @@ export function TouchControls({
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
+                try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
                 onBoost(true);
               }}
               onPointerUp={() => onBoost(false)}
+              onPointerLeave={() => onBoost(false)}
               onPointerCancel={() => onBoost(false)}
+              onLostPointerCapture={() => onBoost(false)}
               aria-label="تيربو"
               className="touch-combat touch-joystick-zone w-11 h-11 md:w-12 md:h-12 rounded-full bg-amber-500/90 text-slate-950 border border-amber-200/80 flex items-center justify-center shadow-lg active:scale-90"
             >
@@ -266,6 +299,7 @@ export function TouchControls({
             type="button"
             onPointerDown={(e) => {
               e.stopPropagation();
+              try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
               setFiring(true);
               onFire(true);
             }}
@@ -273,7 +307,15 @@ export function TouchControls({
               setFiring(false);
               onFire(false);
             }}
+            onPointerLeave={() => {
+              setFiring(false);
+              onFire(false);
+            }}
             onPointerCancel={() => {
+              setFiring(false);
+              onFire(false);
+            }}
+            onLostPointerCapture={() => {
               setFiring(false);
               onFire(false);
             }}

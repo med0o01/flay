@@ -1144,16 +1144,27 @@ export function createItemCrateMesh(maxAnisotropy: number): THREE.Group {
   }
   const g = new THREE.Group();
   const box = new THREE.Mesh(
-    new THREE.BoxGeometry(6.4, 6.4, 6.4),
+    new THREE.BoxGeometry(7.8, 7.8, 7.8),
     new THREE.MeshStandardMaterial({
       map: cachedCrateTex,
-      roughness: 0.4,
+      roughness: 0.35,
       metalness: 0.18,
-      emissive: new THREE.Color(0xd97706),
-      emissiveIntensity: 0.24,
+      emissive: new THREE.Color(0xf59e0b),
+      emissiveIntensity: 0.42,
     }),
   );
   g.add(box);
+
+  const halo = new THREE.Mesh(
+    new THREE.TorusGeometry(6.8, 0.38, 8, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.72,
+    }),
+  );
+  halo.rotation.x = Math.PI / 2;
+  g.add(halo);
   return g;
 }
 

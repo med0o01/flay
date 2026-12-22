@@ -204,7 +204,7 @@ body,
   }
 
   /* The open aircraft stage is more important than a duplicate selected-pilot card on phones. */
-  .hangar-pilot-rail ~ div.fixed {
+  .hangar-selected-card {
     display: none !important;
   }
 }
@@ -299,6 +299,20 @@ body,
   .touch-power {
     width: 42px;
     height: 42px;
+  }
+
+  .results-modal-card {
+    max-height: 94dvh;
+  }
+
+  .results-modal-header {
+    padding: 8px 12px !important;
+  }
+
+  .results-hero-row {
+    flex-direction: row !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
   }
 }
 

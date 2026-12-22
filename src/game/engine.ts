@@ -9,8 +9,11 @@ import {
   type CameraViewMode,
   type FlightPhase,
   type KillFeedEntry,
+  type MatchResultSummary,
+  type MatchSummary,
   type NetPlayerState,
   type PilotId,
+  type PilotLockInfo,
   type PowerUpType,
 } from '../../shared/gameData';
 import { FlightAudio } from './audio';
@@ -41,15 +44,18 @@ export interface ProjectedTarget {
   maxHp: number;
   isLocked: boolean;
   isDrone: boolean;
+  isCrate?: boolean;
   shieldActive: boolean;
 }
 
 export interface HudSnapshot {
   connected: boolean;
-  spectator: boolean;
-  occupiedPilotIds: PilotId[];
-  roomId: string;
-  roomTitle: string;
+  onlineUsers: number;
+  matches: MatchSummary[];
+  pilotLocks: PilotLockInfo[];
+  currentMatch: MatchSummary | null;
+  matchResults: MatchResultSummary | null;
+  isHost: boolean;
   playerId: string | null;
   phase: FlightPhase;
   cameraMode: CameraViewMode;
@@ -78,6 +84,7 @@ export interface HudSnapshot {
     score: number;
     kills: number;
     isSelf: boolean;
+    eliminated?: boolean;
   }>;
   killFeed: KillFeedEntry[];
   projectedTargets: ProjectedTarget[];
@@ -87,6 +94,17 @@ export interface HudSnapshot {
   firePulse: number;
   respawnTimer: number;
   killerInfo: { name: string; pilotId?: PilotId } | null;
+  eliminated: boolean;
+  spectatingTargetId: string | null;
+  alivePlayers: Array<{
+    id: string;
+    name: string;
+    pilotId: PilotId;
+    hp: number;
+    maxHp: number;
+    kills: number;
+    score: number;
+  }>;
   muted: boolean;
   autoAssistActive: boolean;
 }
@@ -178,11 +196,12 @@ export class OrbitalWingsEngine {
 
   // Local player state
   private pilotId: PilotId = 'pilot1';
-  private spectator = false;
-  private occupiedPilotIds: PilotId[] = [];
+  private onlineUsers = 1;
+  private matches: MatchSummary[] = [];
+  private pilotLocks: PilotLockInfo[] = [];
+  private currentMatch: MatchSummary | null = null;
+  private matchResults: MatchResultSummary | null = null;
   private playerName = getPilotById('pilot1').callsign;
-  private roomId = 'SKY1';
-  private roomTitle = 'غرفة SKY1';
   private phase: FlightPhase = 'hangar';
   private cameraMode: CameraViewMode = 'chase';
   private rearThreatCount = 0;
@@ -209,6 +228,8 @@ export class OrbitalWingsEngine {
   private damageFlashAlpha = 0;
   private respawnTimer = 0;
   private killerInfo: { name: string; pilotId?: PilotId } | null = null;
+  private eliminated = false;
+  private spectatingTargetId: string | null = null;
   private autoLaunchRemaining = 0;
   private bankVisual = 0;
   private yawVel = 0;
@@ -235,6 +256,8 @@ export class OrbitalWingsEngine {
   private touchDescend = false;
   private touchStickX = 0;
   private touchStickY = 0;
+  private touchMode = false;
+  private activePinchDist: number | null = null;
   private pointerLocked = false;
   private lockedTargetId: string | null = null;
   private lockedTargetName: string | null = null;
@@ -300,6 +323,7 @@ export class OrbitalWingsEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
@@ -346,7 +370,9 @@ export class OrbitalWingsEngine {
     for (const def of CRATE_SPAWNS) {
       const crate = createItemCrateMesh(this.maxAnisotropy);
       crate.position.set(def.x, def.y, def.z);
+      crate.userData.baseX = def.x;
       crate.userData.baseY = def.y;
+      crate.userData.baseZ = def.z;
       crate.userData.phase = Math.random() * Math.PI * 2;
       this.scene.add(crate);
       this.worldRefs.crateMeshes.set(def.id, crate);
@@ -385,33 +411,36 @@ export class OrbitalWingsEngine {
     if (this.phase === 'hangar') {
       this.hangarOrbitAngle = 0.16;
     }
-    this.send({ type: 'profile', pilotId: this.pilotId, name: this.playerName });
+    if (this.currentMatch && this.currentMatch.status === 'waiting') {
+      this.send({ type: 'match:switch_pilot', pilotId: this.pilotId, name: this.playerName });
+    }
+    this.pushHudSnapshot();
+  }
+
+  public applyLobbyPayload(data: {
+    onlineUsers?: number;
+    matches?: MatchSummary[];
+    pilotLocks?: PilotLockInfo[];
+  }): void {
+    if (typeof data.onlineUsers === 'number') this.onlineUsers = data.onlineUsers;
+    if (Array.isArray(data.matches)) this.matches = data.matches;
+    if (Array.isArray(data.pilotLocks)) this.pilotLocks = data.pilotLocks;
     this.pushHudSnapshot();
   }
 
   public setPlayerName(name: string): void {
     const clean = name.trim().slice(0, 20);
     this.playerName = clean.length > 0 ? clean : getPilotById(this.pilotId).callsign;
-    this.send({ type: 'profile', pilotId: this.pilotId, name: this.playerName });
+    if (this.currentMatch && this.currentMatch.status === 'waiting') {
+      this.send({ type: 'match:switch_pilot', pilotId: this.pilotId, name: this.playerName });
+    }
+    this.pushHudSnapshot();
   }
 
-  public connectRoom(roomId: string, pilotId: PilotId, playerName: string, roomTitle?: string): void {
-    void roomId;
-    const nextRoomId = 'SKY1';
-    const roomChanged = this.roomId !== nextRoomId;
-    this.roomId = nextRoomId;
-    void roomTitle;
-    this.roomTitle = 'الميدان الرئيسي';
+  public connectLobby(pilotId: PilotId, playerName: string): void {
     this.pilotId = pilotId;
     this.playerName = playerName.trim().slice(0, 20) || getPilotById(pilotId).callsign;
     this.localRig.setPilotAppearance(pilotId);
-
-    if (roomChanged) {
-      for (const rp of this.remotePlayers.values()) {
-        this.scene.remove(rp.rig.root);
-      }
-      this.remotePlayers.clear();
-    }
 
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
@@ -449,13 +478,6 @@ export class OrbitalWingsEngine {
 
     ws.addEventListener('open', () => {
       this.wsConnected = true;
-      this.send({
-        type: 'join',
-        roomId: this.roomId,
-        roomTitle: this.roomTitle,
-        pilotId: this.pilotId,
-        name: this.playerName,
-      });
       this.pushHudSnapshot();
     });
 
@@ -471,11 +493,20 @@ export class OrbitalWingsEngine {
     ws.addEventListener('close', () => {
       if (this.ws === ws) {
         this.wsConnected = false;
+        this.currentMatch = null;
+        this.eliminated = false;
+        this.spectatingTargetId = null;
+        this.clearRemotePlayers();
+        if (this.phase !== 'hangar') {
+          this.exitPointerLock();
+          this.phase = 'hangar';
+          this.resetToRunway();
+        }
         this.pushHudSnapshot();
         if (!this.disposed && !(isGitHubPages && !configuredWs)) {
           this.reconnectTimer = window.setTimeout(() => {
             if (!this.disposed) {
-              this.connectRoom(this.roomId, this.pilotId, this.playerName, this.roomTitle);
+              this.connectLobby(this.pilotId, this.playerName);
             }
           }, 2200);
         }
@@ -483,28 +514,121 @@ export class OrbitalWingsEngine {
     });
   }
 
-  public enterAirport(pilotId: PilotId, playerName: string, roomId: string, roomTitle?: string): void {
+  public startSoloMatch(pilotId: PilotId, playerName: string): void {
     this.audio.unlock();
-    this.setPilot(pilotId, playerName);
-    if (!this.wsConnected || this.roomId !== roomId.toUpperCase()) {
-      this.connectRoom(roomId, pilotId, playerName, roomTitle);
-    }
-    if (this.spectator) {
-      this.phase = 'flight';
-      this.inSpace = true;
-      this.localRig.root.visible = false;
-      this.pos.set(0, 360, 420);
-      this.speed = 0;
-      this.cameraMode = 'orbit';
-      this.showToast('أنت متفرج — شاهد الطيارين الخمسة والمباراة', 'info');
+    this.matchResults = null;
+    this.pilotId = pilotId;
+    this.playerName = playerName.trim().slice(0, 20) || getPilotById(pilotId).callsign;
+    this.localRig.setPilotAppearance(pilotId);
+
+    if (!this.wsConnected) {
+      this.clearRemotePlayers();
+      this.ensureOfflineDrones();
+      this.resetToRunway();
+      this.cameraMode = 'chase';
+      this.phase = 'runway';
+      this.showToast('وضع فردي غير متصل — انطلق إلى الفضاء!', 'info');
       this.pushHudSnapshot();
       return;
     }
-    this.resetToRunway();
+
+    this.send({
+      type: 'solo:start',
+      pilotId: this.pilotId,
+      name: this.playerName,
+    });
+  }
+
+  public createMatch(pilotId: PilotId, playerName: string): void {
+    this.audio.unlock();
+    this.matchResults = null;
+    this.pilotId = pilotId;
+    this.playerName = playerName.trim().slice(0, 20) || getPilotById(pilotId).callsign;
+    this.localRig.setPilotAppearance(pilotId);
+    if (!this.wsConnected) {
+      this.showToast('جاري الاتصال بالخادم، حاول بعد لحظة', 'warn');
+      return;
+    }
+    this.send({
+      type: 'match:create',
+      pilotId: this.pilotId,
+      name: this.playerName,
+    });
+  }
+
+  public joinMatch(matchId: string, pilotId: PilotId, playerName: string): void {
+    this.audio.unlock();
+    this.matchResults = null;
+    this.pilotId = pilotId;
+    this.playerName = playerName.trim().slice(0, 20) || getPilotById(pilotId).callsign;
+    this.localRig.setPilotAppearance(pilotId);
+    if (!this.wsConnected) {
+      this.showToast('جاري الاتصال بالخادم، حاول بعد لحظة', 'warn');
+      return;
+    }
+    this.send({
+      type: 'match:join',
+      matchId,
+      pilotId: this.pilotId,
+      name: this.playerName,
+    });
+  }
+
+  public startHostedMatch(): void {
+    this.audio.unlock();
+    this.send({ type: 'match:start' });
+  }
+
+  public leaveMatch(): void {
+    this.exitPointerLock();
+    if (this.wsConnected && this.currentMatch) {
+      this.send({ type: 'match:leave' });
+    }
+    this.currentMatch = null;
+    this.eliminated = false;
+    this.spectatingTargetId = null;
+    this.clearRemotePlayers();
+    this.clearProjectiles();
+    this.phase = 'hangar';
     this.cameraMode = 'chase';
-    this.phase = 'runway';
-    this.showToast('جاهز على المدرج — اضغط إقلاع أو W للانطلاق نحو الفضاء', 'info');
+    this.resetToRunway();
     this.pushHudSnapshot();
+  }
+
+  public endMatch(): void {
+    this.exitPointerLock();
+    if (this.wsConnected && this.currentMatch) {
+      this.send({ type: 'match:end' });
+    } else {
+      this.currentMatch = null;
+      this.eliminated = false;
+      this.spectatingTargetId = null;
+      this.clearRemotePlayers();
+      this.clearProjectiles();
+      this.phase = 'hangar';
+      this.cameraMode = 'chase';
+      this.resetToRunway();
+      this.pushHudSnapshot();
+    }
+  }
+
+  public dismissResults(): void {
+    this.matchResults = null;
+    this.pushHudSnapshot();
+  }
+
+  private clearRemotePlayers(): void {
+    for (const rp of this.remotePlayers.values()) {
+      this.scene.remove(rp.rig.root);
+    }
+    this.remotePlayers.clear();
+  }
+
+  private clearProjectiles(): void {
+    for (const p of this.projectiles) {
+      this.scene.remove(p.mesh);
+    }
+    this.projectiles = [];
   }
 
   public toggleCameraMode(): void {
@@ -591,6 +715,10 @@ export class OrbitalWingsEngine {
   }
 
   // Mobile/Tablet controls API
+  public setTouchMode(active: boolean): void {
+    this.touchMode = active;
+  }
+
   public setTouchStick(x: number, y: number): void {
     this.touchStickX = THREE.MathUtils.clamp(x, -1, 1);
     this.touchStickY = THREE.MathUtils.clamp(y, -1, 1);
@@ -599,10 +727,24 @@ export class OrbitalWingsEngine {
     }
   }
 
+  public applyPinchZoomDelta(delta: number): void {
+    const canZoom =
+      this.phase === 'hangar' ||
+      this.phase === 'runway' ||
+      this.phase === 'flight' ||
+      (this.phase === 'destroyed' && this.eliminated);
+    if (!canZoom) return;
+    this.cameraZoomTarget = THREE.MathUtils.clamp(
+      this.cameraZoomTarget + delta,
+      -6.8,
+      38,
+    );
+  }
+
   public applyTouchLookDelta(dx: number, dy: number): void {
     if (this.phase !== 'flight') return;
-    this.yaw -= dx * 0.0045;
-    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.004, -1.05, 1.15);
+    this.yaw -= dx * 0.0048;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0042, -1.05, 1.15);
     this.lastMouseSteerAt = performance.now();
   }
 
@@ -643,8 +785,80 @@ export class OrbitalWingsEngine {
 
   public respawnNow(): void {
     if (this.phase !== 'destroyed') return;
+    if (this.eliminated || this.currentMatch?.mode === 'multi') return;
     this.respawnIntoOrbit();
     this.send({ type: 'respawn_now' });
+  }
+
+  private getAliveRemotePlayers(): HudSnapshot['alivePlayers'] {
+    const out: HudSnapshot['alivePlayers'] = [];
+    if (this.currentMatch) {
+      for (const mp of this.currentMatch.players) {
+        if (mp.id === this.myId || mp.eliminated) continue;
+        const rp = this.remotePlayers.get(mp.id);
+        out.push({
+          id: mp.id,
+          name: rp?.data.name ?? mp.name,
+          pilotId: rp?.data.pilotId ?? mp.pilotId,
+          hp: rp ? Math.round(rp.data.hp) : WORLD.MAX_HP,
+          maxHp: rp?.data.maxHp ?? WORLD.MAX_HP,
+          kills: rp?.data.kills ?? mp.kills,
+          score: rp?.data.score ?? mp.score,
+        });
+      }
+      return out;
+    }
+    for (const rp of this.remotePlayers.values()) {
+      if (rp.data.phase === 'destroyed' || rp.data.phase === 'hangar') continue;
+      out.push({
+        id: rp.id,
+        name: rp.data.name,
+        pilotId: rp.data.pilotId,
+        hp: Math.round(rp.data.hp),
+        maxHp: rp.data.maxHp,
+        kills: rp.data.kills,
+        score: rp.data.score,
+      });
+    }
+    return out;
+  }
+
+  private ensureValidSpectateTarget(): void {
+    if (!this.eliminated) {
+      this.spectatingTargetId = null;
+      return;
+    }
+    const alive = this.getAliveRemotePlayers();
+    if (alive.length === 0) {
+      this.spectatingTargetId = null;
+      return;
+    }
+    if (!this.spectatingTargetId || !alive.some((p) => p.id === this.spectatingTargetId)) {
+      this.spectatingTargetId = alive[0].id;
+    }
+  }
+
+  public setSpectateTarget(id: string): void {
+    if (!this.eliminated) return;
+    const alive = this.getAliveRemotePlayers();
+    if (alive.some((p) => p.id === id)) {
+      this.spectatingTargetId = id;
+      this.pushHudSnapshot();
+    }
+  }
+
+  public cycleSpectateTarget(dir: 1 | -1): void {
+    if (!this.eliminated) return;
+    const alive = this.getAliveRemotePlayers();
+    if (alive.length === 0) {
+      this.spectatingTargetId = null;
+      this.pushHudSnapshot();
+      return;
+    }
+    const idx = alive.findIndex((p) => p.id === this.spectatingTargetId);
+    const nextIdx = idx < 0 ? 0 : (idx + dir + alive.length) % alive.length;
+    this.spectatingTargetId = alive[nextIdx].id;
+    this.pushHudSnapshot();
   }
 
   // ---- Internal lifecycle & events ----
@@ -658,12 +872,25 @@ export class OrbitalWingsEngine {
     this.cameraPitch = 0.08;
     this.speed = 0;
     this.hp = WORLD.MAX_HP;
+    this.boostEnergy = 100;
+    this.equippedItem = null;
     this.inSpace = false;
     this.autoLaunchRemaining = 0;
     this.respawnTimer = 0;
     this.killerInfo = null;
     this.shieldRemaining = 0;
     this.turboRemaining = 0;
+    this.mouseFiring = false;
+    this.mouseAiming = false;
+    this.touchFiring = false;
+    this.touchAiming = false;
+    this.touchBoost = false;
+    this.touchClimb = false;
+    this.touchDescend = false;
+    this.touchStickX = 0;
+    this.touchStickY = 0;
+    this.lockedTargetId = null;
+    this.lockedTargetName = null;
     this.localRig.root.visible = true;
     this.localRig.gearGroup.visible = true;
     this.localRig.root.position.copy(this.pos);
@@ -773,13 +1000,59 @@ export class OrbitalWingsEngine {
 
     const onWheel = (e: WheelEvent) => {
       if (e.target !== canvas) return;
-      if (this.phase !== 'hangar' && this.phase !== 'runway' && this.phase !== 'flight') return;
+      const canZoom =
+        this.phase === 'hangar' ||
+        this.phase === 'runway' ||
+        this.phase === 'flight' ||
+        (this.phase === 'destroyed' && this.eliminated);
+      if (!canZoom) return;
       e.preventDefault();
-      this.cameraZoomTarget = THREE.MathUtils.clamp(
-        this.cameraZoomTarget + e.deltaY * 0.015,
-        -6.8,
-        38,
-      );
+      this.applyPinchZoomDelta(e.deltaY * 0.015);
+    };
+
+    const getTouchPinchDist = (touches: TouchList): number => {
+      const dx = touches[0].clientX - touches[1].clientX;
+      const dy = touches[0].clientY - touches[1].clientY;
+      return Math.hypot(dx, dy);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const canZoom =
+          this.phase === 'hangar' ||
+          this.phase === 'runway' ||
+          this.phase === 'flight' ||
+          (this.phase === 'destroyed' && this.eliminated);
+        if (canZoom) {
+          e.preventDefault();
+        }
+        this.activePinchDist = getTouchPinchDist(e.touches);
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const canZoom =
+          this.phase === 'hangar' ||
+          this.phase === 'runway' ||
+          this.phase === 'flight' ||
+          (this.phase === 'destroyed' && this.eliminated);
+        if (canZoom) {
+          e.preventDefault();
+        }
+        const currDist = getTouchPinchDist(e.touches);
+        if (this.activePinchDist !== null) {
+          const delta = (this.activePinchDist - currDist) * 0.095;
+          this.applyPinchZoomDelta(delta);
+        }
+        this.activePinchDist = currDist;
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        this.activePinchDist = null;
+      }
     };
 
     const onContextLost = (e: Event) => {
@@ -792,6 +1065,10 @@ export class OrbitalWingsEngine {
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+    canvas.addEventListener('touchcancel', onTouchEnd, { passive: true });
     canvas.addEventListener('contextmenu', onContextMenu);
     canvas.addEventListener('webglcontextlost', onContextLost);
     document.addEventListener('pointerlockchange', onPointerLockChange);
@@ -804,6 +1081,10 @@ export class OrbitalWingsEngine {
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
       canvas.removeEventListener('contextmenu', onContextMenu);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
@@ -823,60 +1104,154 @@ export class OrbitalWingsEngine {
   private handleServerMessage(msg: Record<string, unknown>): void {
     const type = String(msg.type ?? '');
 
-    if (type === 'role:update') {
-      this.spectator = Boolean(msg.isSpectator);
-      this.localRig.root.visible = !this.spectator;
-      if (Array.isArray(msg.occupiedPilotIds)) {
-        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
-      }
-      if (this.spectator) {
-        this.phase = 'hangar';
-        this.localRig.root.visible = false;
-        this.showToast('الطائرة المختارة مشغولة أو اكتمل حد الخمسة — انتقلت إلى وضع المتفرج', 'warn');
-      } else {
-        this.localRig.root.visible = true;
-        this.showToast('تم حجز طيارك ويمكنك الانضمام للمباراة', 'power');
-      }
-      this.pushHudSnapshot();
-      return;
-    }
-
-    if (type === 'room:update') {
-      if (Array.isArray(msg.occupiedPilotIds)) {
-        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
-      }
-      this.pushHudSnapshot();
-      return;
-    }
-
-    if (type === 'welcome') {
+    if (type === 'lobby:welcome') {
       this.myId = String(msg.id);
-      this.spectator = Boolean(msg.isSpectator);
-      if (Array.isArray(msg.occupiedPilotIds)) {
-        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
-      }
-      if (typeof msg.roomTitle === 'string' && msg.roomTitle) {
-        this.roomTitle = msg.roomTitle;
-      }
+      if (typeof msg.onlineUsers === 'number') this.onlineUsers = msg.onlineUsers;
+      if (Array.isArray(msg.matches)) this.matches = msg.matches as MatchSummary[];
+      if (Array.isArray(msg.pilotLocks)) this.pilotLocks = msg.pilotLocks as PilotLockInfo[];
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'lobby:update') {
+      if (typeof msg.onlineUsers === 'number') this.onlineUsers = msg.onlineUsers;
+      if (Array.isArray(msg.matches)) this.matches = msg.matches as MatchSummary[];
+      if (Array.isArray(msg.pilotLocks)) this.pilotLocks = msg.pilotLocks as PilotLockInfo[];
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'match:error') {
+      this.showToast(String(msg.message ?? 'تعذر تنفيذ الطلب'), 'warn');
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'match:joined') {
+      if (typeof msg.id === 'string') this.myId = msg.id;
+      const match = (msg.match as MatchSummary | undefined) ?? null;
+      this.currentMatch = match;
+      this.matchResults = null;
+      this.eliminated = false;
+      this.spectatingTargetId = null;
+      this.clearRemotePlayers();
+      this.clearProjectiles();
       const players = (msg.players as NetPlayerState[]) ?? [];
-      const welcomeIds = new Set<string>();
       players.forEach((p) => {
         if (p.id !== this.myId) {
-          welcomeIds.add(p.id);
           this.upsertRemotePlayer(p);
         }
       });
-      for (const [id, rp] of this.remotePlayers) {
-        if (id === this.myId || !welcomeIds.has(id)) {
-          this.scene.remove(rp.rig.root);
-          this.remotePlayers.delete(id);
-        }
-      }
       const crates = (msg.crates as Array<{ id: string; active: boolean }>) ?? [];
       crates.forEach((c) => this.setCrateActive(c.id, c.active));
       const drones = (msg.drones as Array<{ id: string; name: string; hp: number; maxHp: number; alive: boolean; pos: { x: number; y: number; z: number } }>) ?? [];
       drones.forEach((d) => this.upsertDrone(d));
       this.killFeed = (msg.killFeed as KillFeedEntry[]) ?? [];
+      this.phase = 'hangar';
+      this.localRig.root.visible = true;
+      if (match?.mode === 'multi' && match.status === 'waiting') {
+        this.showToast(
+          match.hostId === this.myId
+            ? 'تم فتح المباراة! بانتظار اللاعبين أو اضغط إطلاق المباراة'
+            : `انضممت لمباراة ${match.hostName} — بانتظار البدء`,
+          'power',
+        );
+      }
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'match:state') {
+      const match = (msg.match as MatchSummary | undefined) ?? null;
+      if (match) {
+        this.currentMatch = match;
+        if (this.eliminated) {
+          this.ensureValidSpectateTarget();
+        }
+      }
+      if (typeof msg.newHostId === 'string' && typeof msg.newHostName === 'string') {
+        if (msg.newHostId === this.myId) {
+          this.showToast('أصبحت أنت منشئ المباراة الآن!', 'power');
+        } else {
+          this.showToast(`انتقلت قيادة المباراة إلى ${msg.newHostName}`, 'info');
+        }
+      }
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'match:started') {
+      const match = (msg.match as MatchSummary | undefined) ?? null;
+      if (match) this.currentMatch = match;
+      this.matchResults = null;
+      this.eliminated = false;
+      this.spectatingTargetId = null;
+      this.score = 0;
+      this.kills = 0;
+      this.deaths = 0;
+      this.equippedItem = null;
+      this.killFeed = [];
+      this.clearProjectiles();
+      if (Array.isArray(msg.crates)) {
+        (msg.crates as Array<{ id: string; active: boolean }>).forEach((c) =>
+          this.setCrateActive(c.id, c.active),
+        );
+      }
+      if (Array.isArray(msg.drones)) {
+        (msg.drones as Array<{ id: string; name: string; hp: number; maxHp: number; alive: boolean; pos: { x: number; y: number; z: number } }>).forEach((d) =>
+          this.upsertDrone(d),
+        );
+      }
+      this.resetToRunway();
+      this.cameraMode = 'chase';
+      this.phase = 'runway';
+      this.showToast('انطلقت المباراة! اضغط إقلاع أو W للصعود إلى الفضاء', 'power');
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'match:victory_countdown') {
+      const winnerId = typeof msg.winnerId === 'string' ? msg.winnerId : null;
+      const winnerName = typeof msg.winnerName === 'string' ? msg.winnerName : '';
+      if (winnerId && winnerId === this.myId) {
+        this.showToast('أنت آخر طيار صامد! فزت بالكأس!', 'power');
+        this.audio.playPickup();
+      } else if (winnerName) {
+        this.showToast(`انتهت الجولة! الفائز: ${winnerName}`, 'power');
+      } else {
+        this.showToast('انتهت الجولة!', 'info');
+      }
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'match:ended') {
+      const summary = (msg.summary as MatchResultSummary | undefined) ?? null;
+      this.exitPointerLock();
+      this.currentMatch = null;
+      this.eliminated = false;
+      this.spectatingTargetId = null;
+      this.matchResults = summary;
+      this.clearRemotePlayers();
+      this.clearProjectiles();
+      this.phase = 'hangar';
+      this.cameraMode = 'chase';
+      this.activeToast = null;
+      this.resetToRunway();
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'match:left') {
+      this.exitPointerLock();
+      this.currentMatch = null;
+      this.eliminated = false;
+      this.spectatingTargetId = null;
+      this.clearRemotePlayers();
+      this.clearProjectiles();
+      this.phase = 'hangar';
+      this.cameraMode = 'chase';
+      this.resetToRunway();
       this.pushHudSnapshot();
       return;
     }
@@ -887,6 +1262,7 @@ export class OrbitalWingsEngine {
         this.upsertRemotePlayer(p);
         this.showToast(`انضم الطيار ${p.name}`, 'info');
       }
+      this.pushHudSnapshot();
       return;
     }
 
@@ -897,21 +1273,30 @@ export class OrbitalWingsEngine {
         this.scene.remove(rp.rig.root);
         this.remotePlayers.delete(id);
       }
+      if (this.currentMatch) {
+        this.currentMatch = {
+          ...this.currentMatch,
+          players: this.currentMatch.players.filter((p) => p.id !== id),
+        };
+      }
+      if (this.eliminated && this.spectatingTargetId === id) {
+        this.ensureValidSpectateTarget();
+      }
+      if (typeof msg.name === 'string' && msg.name) {
+        this.showToast(`غادر الطيار ${msg.name}`, 'info');
+      }
+      this.pushHudSnapshot();
       return;
     }
 
     if (type === 'snapshot') {
       const players = (msg.players as NetPlayerState[]) ?? [];
-      if (Array.isArray(msg.occupiedPilotIds)) {
-        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
-      }
       const seen = new Set<string>();
       for (const p of players) {
         if (p.id === this.myId) {
           this.score = p.score;
           this.kills = p.kills;
           this.deaths = p.deaths;
-          this.spectator = Boolean(p.isSpectator);
           continue;
         }
         seen.add(p.id);
@@ -932,10 +1317,18 @@ export class OrbitalWingsEngine {
 
     if (type === 'crate:update') {
       this.setCrateActive(String(msg.id), Boolean(msg.active));
+      this.pushHudSnapshot();
       return;
     }
 
     if (type === 'item:granted') {
+      if (typeof msg.crateId === 'string') {
+        this.setCrateActive(msg.crateId, false);
+        const mesh = this.worldRefs.crateMeshes.get(msg.crateId);
+        if (mesh) this.spawnExplosion(mesh.position, 9.5, 0xfbbf24, false);
+      }
+      this.boostEnergy = Math.min(100, this.boostEnergy + 30);
+      this.turboRemaining = Math.max(this.turboRemaining, 0.75);
       const item = msg.item as PowerUpType;
       this.equippedItem = item;
       this.audio.playPickup();
@@ -1016,22 +1409,43 @@ export class OrbitalWingsEngine {
         if (this.killFeed.length > 6) this.killFeed.length = 6;
       }
       const victimId = String(msg.victimId);
+      const isElimination = Boolean(msg.eliminated);
       if (victimId === this.myId) {
         this.spawnExplosion(this.pos, 22, 0xf97316, true);
         this.cameraShake = Math.max(this.cameraShake, 1.3);
         this.audio.playExplosion();
         this.phase = 'destroyed';
-        this.respawnTimer = WORLD.RESPAWN_MS / 1000;
+        this.localRig.root.visible = false;
+        this.localRig.shadowMesh.visible = false;
+        this.mouseFiring = false;
+        this.mouseAiming = false;
+        this.touchFiring = false;
+        this.touchAiming = false;
+        this.exitPointerLock();
         this.killerInfo = {
           name: String(msg.killerName ?? 'طيار'),
           pilotId: msg.killerPilotId as PilotId | undefined,
         };
-        this.localRig.root.visible = false;
-        this.exitPointerLock();
+        if (isElimination) {
+          this.eliminated = true;
+          this.respawnTimer = 0;
+          this.ensureValidSpectateTarget();
+          this.showToast('أُقصيت من الجولة! تشاهد الآن باقي الطيارين', 'warn');
+        } else {
+          this.eliminated = false;
+          this.respawnTimer = WORLD.RESPAWN_MS / 1000;
+        }
       } else {
         const rp = this.remotePlayers.get(victimId);
         if (rp) {
           this.spawnExplosion(rp.rig.root.position, 22, 0xf97316, true);
+          if (isElimination) {
+            rp.data.phase = 'destroyed';
+            rp.rig.root.visible = false;
+          }
+        }
+        if (this.eliminated && this.spectatingTargetId === victimId) {
+          this.ensureValidSpectateTarget();
         }
         if (String(msg.killerId) === this.myId) {
           this.cameraShake = Math.max(this.cameraShake, 0.75);
@@ -1075,7 +1489,7 @@ export class OrbitalWingsEngine {
     }
 
     if (type === 'player:respawn') {
-      if (String(msg.id) === this.myId && this.phase === 'destroyed') {
+      if (String(msg.id) === this.myId && this.phase === 'destroyed' && !this.eliminated) {
         this.respawnIntoOrbit();
       }
       return;
@@ -1150,7 +1564,20 @@ export class OrbitalWingsEngine {
   private setCrateActive(id: string, active: boolean): void {
     this.crateStates.set(id, active);
     const mesh = this.worldRefs.crateMeshes.get(id);
-    if (mesh) mesh.visible = active;
+    if (mesh) {
+      mesh.visible = active;
+      mesh.traverse((child) => {
+        child.visible = active;
+      });
+      if (active) {
+        mesh.position.set(
+          Number(mesh.userData.baseX ?? mesh.position.x),
+          Number(mesh.userData.baseY ?? mesh.position.y),
+          Number(mesh.userData.baseZ ?? mesh.position.z),
+        );
+        mesh.scale.set(1, 1, 1);
+      }
+    }
   }
 
   // ---- Combat & Items ----
@@ -1164,7 +1591,7 @@ export class OrbitalWingsEngine {
   }
 
   private fireCannon(): void {
-    if (this.spectator) return;
+    if (this.eliminated || this.phase !== 'flight') return;
     const aimDir = this.getAimDirection(_v1);
     const quat = this.localRig.root.quaternion;
     const aiming = this.mouseAiming || this.touchAiming || this.keys.has('KeyQ');
@@ -1234,8 +1661,7 @@ export class OrbitalWingsEngine {
   }
 
   private useEquippedItem(): void {
-    if (this.spectator) return;
-    if (!this.equippedItem || this.phase !== 'flight') return;
+    if (this.eliminated || !this.equippedItem || this.phase !== 'flight') return;
     const item = this.equippedItem;
     this.equippedItem = null;
 
@@ -1582,7 +2008,7 @@ export class OrbitalWingsEngine {
 
     this.renderer.render(this.scene, this.camera);
 
-    if (now - this.lastNetPush >= 50 && this.wsConnected) {
+    if (now - this.lastNetPush >= 50 && this.wsConnected && this.currentMatch?.status === 'active' && !this.eliminated) {
       this.lastNetPush = now;
       this.send({
         type: 'state',
@@ -1644,10 +2070,28 @@ export class OrbitalWingsEngine {
     (this.localRig.propBlurDisc.material as THREE.MeshBasicMaterial).opacity =
       this.phase === 'flight' ? 0.55 : 0.25;
 
-    for (const crate of this.worldRefs.crateMeshes.values()) {
-      if (!crate.visible) continue;
-      crate.rotation.y += dt * 1.3;
-      crate.position.y = Number(crate.userData.baseY) + Math.sin(this.elapsed * 2.0 + Number(crate.userData.phase)) * 1.2;
+    for (const [id, crate] of this.worldRefs.crateMeshes.entries()) {
+      if (!this.crateStates.get(id) || !crate.visible) continue;
+      crate.rotation.y += dt * 1.45;
+      const distToPlane = crate.position.distanceTo(this.pos);
+      const magnetRange = 60;
+      if (this.phase === 'flight' && !this.eliminated && !this.equippedItem && distToPlane < magnetRange) {
+        // Unified magnetic pull across desktop & mobile so mid-air catches feel smooth and fair!
+        const pullRate = 1 - Math.exp(-8.0 * dt);
+        crate.position.lerp(this.pos, pullRate);
+        const pulse = 1.08 + Math.sin(this.elapsed * 14) * 0.1;
+        crate.scale.setScalar(pulse);
+      } else {
+        const bx = Number(crate.userData.baseX ?? crate.position.x);
+        const by = Number(crate.userData.baseY ?? crate.position.y) + Math.sin(this.elapsed * 2.2 + Number(crate.userData.phase)) * 1.5;
+        const bz = Number(crate.userData.baseZ ?? crate.position.z);
+        const restore = 1 - Math.exp(-3.0 * dt);
+        crate.position.x = THREE.MathUtils.lerp(crate.position.x, bx, restore);
+        crate.position.y = THREE.MathUtils.lerp(crate.position.y, by, restore);
+        crate.position.z = THREE.MathUtils.lerp(crate.position.z, bz, restore);
+        const pulse = 1 + Math.sin(this.elapsed * 3.4 + Number(crate.userData.phase)) * 0.08;
+        crate.scale.setScalar(pulse);
+      }
     }
 
     if (this.activeToast && performance.now() > this.toastExpiresAt) {
@@ -1659,15 +2103,8 @@ export class OrbitalWingsEngine {
   }
 
   private stepLocalFlight(dt: number, now: number): void {
-    if (this.spectator) {
-      this.speed = 0;
-      this.hp = WORLD.MAX_HP;
-      this.localRig.root.visible = false;
-      this.audio.updateEngine(0, false, false);
-      return;
-    }
     if (this.phase === 'destroyed') {
-      this.respawnTimer = Math.max(0, this.respawnTimer - dt);
+      this.respawnTimer = this.eliminated ? 0 : Math.max(0, this.respawnTimer - dt);
       this.audio.updateEngine(0, false, false);
       return;
     }
@@ -1730,56 +2167,62 @@ export class OrbitalWingsEngine {
     pitchInput = THREE.MathUtils.clamp(pitchInput, -1, 1);
 
     let targetVertVel = 0;
-    if (climbKey) targetVertVel += 95;
-    if (descendKey) targetVertVel -= 95;
-    this.vertVelCur = THREE.MathUtils.damp(this.vertVelCur, targetVertVel, 7.5, dt);
+    const vertSpeed = 108;
+    if (climbKey) targetVertVel += vertSpeed;
+    if (descendKey) targetVertVel -= vertSpeed;
+    this.vertVelCur = THREE.MathUtils.damp(this.vertVelCur, targetVertVel, 8.0, dt);
+
+    // Track previous position for swept crate pickup (prevents tunneling during high-speed boosts)
+    const prevX = this.pos.x;
+    const prevY = this.pos.y;
+    const prevZ = this.pos.z;
 
     // Assisted runway-to-space ascent boost
     if (this.autoLaunchRemaining > 0) {
       this.autoLaunchRemaining -= dt;
       const targetAscentPitch = 0.54;
-      this.pitch = THREE.MathUtils.damp(this.pitch, targetAscentPitch, 2.4, dt);
-      this.speed = THREE.MathUtils.damp(this.speed, 165 * speedBonus, 2.6, dt);
+      this.pitch = THREE.MathUtils.damp(this.pitch, targetAscentPitch, 2.6, dt);
+      this.speed = THREE.MathUtils.damp(this.speed, 180 * speedBonus, 2.8, dt);
       if (this.pos.y >= WORLD.SPACE_Y + 35) {
         this.autoLaunchRemaining = 0;
       }
     } else {
-      // Smooth damped yaw & pitch steering for natural jet handling
-      const targetYawVel = turnInput * 1.95 * agilityBonus;
-      this.yawVel = THREE.MathUtils.damp(this.yawVel, targetYawVel, 8.5, dt);
+      // Unified fair steering physics across desktop & mobile cross-play
+      const targetYawVel = turnInput * 2.15 * agilityBonus;
+      this.yawVel = THREE.MathUtils.damp(this.yawVel, targetYawVel, 9.2, dt);
       this.yaw += this.yawVel * dt;
 
       if (Math.abs(pitchInput) > 0.01) {
-        const targetPitchVel = pitchInput * 1.35 * agilityBonus;
-        this.pitchVel = THREE.MathUtils.damp(this.pitchVel, targetPitchVel, 8.5, dt);
+        const targetPitchVel = pitchInput * 1.48 * agilityBonus;
+        this.pitchVel = THREE.MathUtils.damp(this.pitchVel, targetPitchVel, 9.0, dt);
         this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * dt, -0.98, 0.98);
       } else {
         this.pitchVel = THREE.MathUtils.damp(this.pitchVel, 0, 10, dt);
         if (climbKey || descendKey) {
           // Keep nose & wings comfortably level while climbing/descending via Space / C
           this.pitch = THREE.MathUtils.damp(this.pitch, 0, 5.2, dt);
-        } else if (now - this.lastMouseSteerAt > 1400) {
-          // Gentle horizon auto-level when flying with keyboard so flight stays effortless & comfortable
-          this.pitch = THREE.MathUtils.damp(this.pitch, 0, 1.35, dt);
+        } else if (this.touchMode || now - this.lastMouseSteerAt > 1400) {
+          // Gentle horizon auto-level so flight stays effortless on phones & keyboard
+          this.pitch = THREE.MathUtils.damp(this.pitch, 0, 1.5, dt);
         }
       }
 
-      // Throttle & turbo boost
-      const wantsBoost = (boostKey && this.boostEnergy > 8) || this.turboRemaining > 0;
+      // Unified fast & fun throttle + turbo boost across desktop & mobile
+      const wantsBoost = (boostKey && this.boostEnergy > 6) || this.turboRemaining > 0;
       if (wantsBoost && this.turboRemaining <= 0) {
-        this.boostEnergy = Math.max(0, this.boostEnergy - dt * 30);
+        this.boostEnergy = Math.max(0, this.boostEnergy - dt * 22);
       } else {
-        this.boostEnergy = Math.min(100, this.boostEnergy + dt * 18);
+        this.boostEnergy = Math.min(100, this.boostEnergy + dt * 26);
       }
 
-      let targetSpeed = 92 * speedBonus;
-      if (fwd) targetSpeed = 136 * speedBonus;
+      let targetSpeed = 110 * speedBonus;
+      if (fwd) targetSpeed = 142 * speedBonus;
       if (back) targetSpeed = 48 * speedBonus;
-      if (aimPressed) targetSpeed = Math.min(targetSpeed, 80);
-      if (wantsBoost) targetSpeed = 198 * speedBonus;
-      if (this.turboRemaining > 0) targetSpeed = 232 * speedBonus;
+      if (aimPressed) targetSpeed = Math.min(targetSpeed, 90);
+      if (wantsBoost) targetSpeed = 220 * speedBonus;
+      if (this.turboRemaining > 0) targetSpeed = 250 * speedBonus;
 
-      this.speed = THREE.MathUtils.damp(this.speed, targetSpeed, 3.2, dt);
+      this.speed = THREE.MathUtils.damp(this.speed, targetSpeed, 3.8, dt);
     }
 
     // Coordinated banking angle + subtle live pilot head turn into the turn
@@ -1878,27 +2321,51 @@ export class OrbitalWingsEngine {
     }
     this.rearThreatCount = behindCount;
 
-    // Check Crash-style "?" Crate pickups
+    // Check Crash-style "?" Crate pickups with swept segment test (fair unified radius across desktop & mobile!)
     if (!this.equippedItem) {
+      const pickupRadius = 26;
+      const pickupRadiusSq = pickupRadius * pickupRadius;
+      const segDx = this.pos.x - prevX;
+      const segDy = this.pos.y - prevY;
+      const segDz = this.pos.z - prevZ;
+      const segLenSq = segDx * segDx + segDy * segDy + segDz * segDz;
+
       for (const def of CRATE_SPAWNS) {
         if (!this.crateStates.get(def.id)) continue;
         const mesh = this.worldRefs.crateMeshes.get(def.id);
         if (!mesh) continue;
-        const dist = this.pos.distanceTo(mesh.position);
-        if (dist < 14.5) {
+
+        const mx = mesh.position.x;
+        const my = mesh.position.y;
+        const mz = mesh.position.z;
+        let tSeg = 0;
+        if (segLenSq > 0.0001) {
+          tSeg = THREE.MathUtils.clamp(
+            ((mx - prevX) * segDx + (my - prevY) * segDy + (mz - prevZ) * segDz) / segLenSq,
+            0,
+            1,
+          );
+        }
+        const cx = prevX + segDx * tSeg;
+        const cy = prevY + segDy * tSeg;
+        const cz = prevZ + segDz * tSeg;
+        const distSq = (mx - cx) * (mx - cx) + (my - cy) * (my - cy) + (mz - cz) * (mz - cz);
+
+        if (distSq <= pickupRadiusSq) {
           this.setCrateActive(def.id, false);
           if (this.wsConnected) {
             this.send({ type: 'pickup', crateId: def.id });
+            this.pushHudSnapshot();
           } else {
+            this.boostEnergy = Math.min(100, this.boostEnergy + 30);
+            this.turboRemaining = Math.max(this.turboRemaining, 0.75);
+            this.spawnExplosion(mesh.position, 9.5, 0xfbbf24, false);
             const pool: PowerUpType[] = ['homing_rocket', 'triple_rocket', 'shield', 'turbo', 'emp_mine', 'repair'];
             const item = pool[Math.floor(Math.random() * pool.length)];
             this.equippedItem = item;
             this.score += 10;
             this.audio.playPickup();
             this.showToast('تم التقاط صندوق طاقة!', 'power');
-            window.setTimeout(() => {
-              if (!this.disposed && !this.wsConnected) this.setCrateActive(def.id, true);
-            }, WORLD.CRATE_RESPAWN_MS);
             this.pushHudSnapshot();
           }
           break;
@@ -1934,7 +2401,7 @@ export class OrbitalWingsEngine {
     this.camera.getWorldDirection(_forward);
     let bestId: string | null = null;
     let bestName: string | null = null;
-    let bestDot = 0.88; // cone width
+    let bestDot = 0.84; // unified fair lock-on cone across desktop & mobile
 
     const consider = (id: string, name: string, targetPos: THREE.Vector3) => {
       const dist = targetPos.distanceTo(this.pos);
@@ -2200,8 +2667,17 @@ export class OrbitalWingsEngine {
   }
 
   private updateAtmosphereAndCamera(dt: number, _now: number): void {
+    const spectateTarget =
+      this.phase === 'destroyed' && this.eliminated && this.spectatingTargetId
+        ? this.remotePlayers.get(this.spectatingTargetId) ?? null
+        : null;
+    const altSource =
+      spectateTarget && spectateTarget.data.phase !== 'destroyed'
+        ? spectateTarget.rig.root.position.y
+        : this.pos.y;
+
     // Seamless Earth Airport -> Stratosphere -> Deep Space sky & fog transition!
-    const alt = this.pos.y;
+    const alt = altSource;
     const t1 = THREE.MathUtils.clamp(alt / WORLD.STRATOSPHERE_Y, 0, 1);
     const t2 = THREE.MathUtils.clamp((alt - WORLD.STRATOSPHERE_Y) / (WORLD.SPACE_Y - WORLD.STRATOSPHERE_Y), 0, 1);
 
@@ -2268,6 +2744,23 @@ export class OrbitalWingsEngine {
     }
 
     if (this.phase === 'destroyed') {
+      if (spectateTarget && spectateTarget.data.phase !== 'destroyed') {
+        const targetPos = spectateTarget.rig.root.position;
+        _forward.set(0, 0, -1).applyQuaternion(spectateTarget.rig.root.quaternion);
+        _up.set(0, 1, 0).applyQuaternion(spectateTarget.rig.root.quaternion);
+        const distBack = THREE.MathUtils.clamp(19.5 + zoom, 9.5, 46);
+        const heightUp = THREE.MathUtils.clamp(6.2 + zoom * 0.24, 3.2, 14);
+        _camDesired
+          .copy(targetPos)
+          .addScaledVector(_forward, -distBack)
+          .addScaledVector(_up, heightUp);
+        this.camera.position.lerp(_camDesired, 1 - Math.exp(-7.5 * dt));
+        _camLook.copy(targetPos).addScaledVector(_forward, 30).addScaledVector(_up, 0.8);
+        this.camera.lookAt(_camLook);
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 60, 5, dt);
+        this.camera.updateProjectionMatrix();
+        return;
+      }
       _camDesired.set(this.pos.x + 28, this.pos.y + 18, this.pos.z + 28);
       this.camera.position.lerp(_camDesired, 1 - Math.exp(-2.5 * dt));
       this.camera.lookAt(this.pos);
@@ -2364,6 +2857,42 @@ export class OrbitalWingsEngine {
       projectOne(dr.id, dr.name, dr.mesh.position, dr.hp, dr.maxHp, true);
     }
 
+    // Highlight nearest 3 active sky crates when player has no item equipped (unified across desktop & mobile!)
+    if (!this.equippedItem) {
+      const nearbyCrates: Array<{ id: string; pos: THREE.Vector3; dist: number }> = [];
+      const maxCrateDist = 300;
+      for (const def of CRATE_SPAWNS) {
+        if (!this.crateStates.get(def.id)) continue;
+        const mesh = this.worldRefs.crateMeshes.get(def.id);
+        if (!mesh || !mesh.visible) continue;
+        const dist = mesh.position.distanceTo(this.pos);
+        if (dist <= maxCrateDist && dist > 18) {
+          nearbyCrates.push({ id: def.id, pos: mesh.position, dist });
+        }
+      }
+      nearbyCrates.sort((a, b) => a.dist - b.dist);
+      for (const c of nearbyCrates.slice(0, 3)) {
+        _proj.copy(c.pos).project(this.camera);
+        if (_proj.z < -1 || _proj.z > 1) continue;
+        const sx = (_proj.x * 0.5 + 0.5) * w;
+        const sy = (-_proj.y * 0.5 + 0.5) * h;
+        if (sx < 16 || sx > w - 16 || sy < 48 || sy > h - 64) continue;
+        out.push({
+          id: `crate_${c.id}`,
+          name: 'صندوق',
+          x: sx,
+          y: sy,
+          dist: Math.round(c.dist),
+          hp: 1,
+          maxHp: 1,
+          isLocked: false,
+          isDrone: false,
+          isCrate: true,
+          shieldActive: false,
+        });
+      }
+    }
+
     return out;
   }
 
@@ -2376,30 +2905,55 @@ export class OrbitalWingsEngine {
         score: this.score,
         kills: this.kills,
         isSelf: true,
+        eliminated: this.eliminated,
       },
-      ...Array.from(this.remotePlayers.values()).map((rp) => ({
-        id: rp.id,
-        name: rp.data.name,
-        pilotId: rp.data.pilotId,
-        score: rp.data.score,
-        kills: rp.data.kills,
-        isSelf: false,
-      })),
-    ].sort((a, b) => b.score - a.score);
+      ...Array.from(this.remotePlayers.values()).map((rp) => {
+        const mp = this.currentMatch?.players.find((m) => m.id === rp.id);
+        return {
+          id: rp.id,
+          name: rp.data.name,
+          pilotId: rp.data.pilotId,
+          score: rp.data.score,
+          kills: rp.data.kills,
+          isSelf: false,
+          eliminated: Boolean(mp?.eliminated),
+        };
+      }),
+    ].sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return b.kills - a.kills;
+    });
+
+    const alivePlayers = this.getAliveRemotePlayers();
+    const spectateRp =
+      this.eliminated && this.spectatingTargetId
+        ? this.remotePlayers.get(this.spectatingTargetId) ?? null
+        : null;
+    const hudAlt = spectateRp
+      ? Math.max(0, Math.round(spectateRp.rig.root.position.y - 2))
+      : Math.max(0, Math.round(this.pos.y - 2));
+    const hudInSpace = spectateRp
+      ? spectateRp.rig.root.position.y >= WORLD.SPACE_Y
+      : this.inSpace;
+    const hudSpeed = spectateRp
+      ? Math.round(spectateRp.data.speed * 6.5)
+      : Math.round(this.speed * 6.5);
 
     this.onHud({
       connected: this.wsConnected,
-      spectator: this.spectator,
-      occupiedPilotIds: [...this.occupiedPilotIds],
-      roomId: this.roomId,
-      roomTitle: this.roomTitle,
+      onlineUsers: this.onlineUsers,
+      matches: [...this.matches],
+      pilotLocks: [...this.pilotLocks],
+      currentMatch: this.currentMatch,
+      matchResults: this.matchResults,
+      isHost: Boolean(this.currentMatch && this.currentMatch.hostId === this.myId),
       playerId: this.myId,
       phase: this.phase,
       cameraMode: this.cameraMode,
       rearThreatCount: this.rearThreatCount,
-      altitude: Math.max(0, Math.round(this.pos.y - 2)),
-      inSpace: this.inSpace,
-      speedKmh: Math.round(this.speed * 6.5),
+      altitude: hudAlt,
+      inSpace: hudInSpace,
+      speedKmh: hudSpeed,
       hp: Math.round(this.hp),
       maxHp: WORLD.MAX_HP,
       shieldRemaining: Number(this.shieldRemaining.toFixed(1)),
@@ -2423,6 +2977,9 @@ export class OrbitalWingsEngine {
       firePulse: this.firePulse,
       respawnTimer: Math.ceil(this.respawnTimer),
       killerInfo: this.killerInfo,
+      eliminated: this.eliminated,
+      spectatingTargetId: this.spectatingTargetId,
+      alivePlayers,
       muted: this.audio.isMuted(),
       autoAssistActive: this.autoLaunchRemaining > 0,
     });
