@@ -101,93 +101,111 @@ export function TouchControls({
         />
       )}
 
-      {/* Subtle utility icon pair tucked at upper-right (clears top header bar on landscape phones) */}
-      {phase === 'flight' && (
-        <div className="pointer-events-auto fixed top-14 ow-safe-right flex items-center gap-1.5 z-20">
-          <button
-            type="button"
-            onClick={onToggleCamera}
-            aria-label="تبديل الكاميرا"
-            className={`touch-utility touch-joystick-zone w-9 h-9 rounded-full border flex items-center justify-center shadow-md active:scale-90 transition ${
-              cameraMode === 'front'
-                ? 'bg-sky-400 text-slate-950 border-white'
-                : 'bg-[#081224]/70 text-white border-white/25 backdrop-blur-xs'
-            }`}
-          >
-            <Camera className="w-4 h-4" />
-          </button>
+      {/* Left side: movement only. Camera and balance stay here, clear of combat controls. */}
+      <div
+        className="touch-left-cluster pointer-events-auto flex flex-col items-start gap-1.5 z-20"
+        style={{
+          position: 'fixed',
+          left: 'max(10px, env(safe-area-inset-left))',
+          right: 'auto',
+          bottom: 'max(12px, env(safe-area-inset-bottom))',
+          direction: 'ltr',
+        }}
+      >
+        {phase === 'flight' && (
+          <div className="touch-utility-cluster flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleCamera}
+              aria-label="تبديل الكاميرا"
+              className={`touch-utility touch-joystick-zone w-9 h-9 rounded-full border flex items-center justify-center shadow-md active:scale-90 transition ${
+                cameraMode === 'front'
+                  ? 'bg-sky-400 text-slate-950 border-white'
+                  : 'bg-[#081224]/70 text-white border-white/25 backdrop-blur-xs'
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+            </button>
 
-          <button
-            type="button"
-            onClick={onLevelOut}
-            aria-label="توازن الطائرة"
-            className="touch-utility touch-joystick-zone w-9 h-9 rounded-full bg-[#081224]/70 text-slate-200 border border-white/25 backdrop-blur-xs flex items-center justify-center shadow-md active:scale-90 transition"
-          >
-            <RotateCw className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={onLevelOut}
+              aria-label="توازن الطائرة"
+              className="touch-utility touch-joystick-zone w-9 h-9 rounded-full bg-[#081224]/70 text-slate-200 border border-white/25 backdrop-blur-xs flex items-center justify-center shadow-md active:scale-90 transition"
+            >
+              <RotateCw className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
-      {/* Left-hand Landscape Thumb Cluster: Sleek Stick + Side Altitude Pair */}
-      <div className="pointer-events-auto fixed bottom-3 md:bottom-5 ow-safe-left ow-safe-bottom flex items-end gap-2">
-        <div
-          ref={stickRef}
-          className="touch-stick touch-joystick-zone relative w-[92px] h-[92px] md:w-28 md:h-28 rounded-full border border-white/25 bg-[#07101f]/55 backdrop-blur-xs flex items-center justify-center shadow-lg"
-          onPointerDown={(e) => {
-            stickPointerId.current = e.pointerId;
-            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-            updateStickFromEvent(e.clientX, e.clientY);
-          }}
-          onPointerMove={(e) => {
-            if (stickPointerId.current !== e.pointerId) return;
-            updateStickFromEvent(e.clientX, e.clientY);
-          }}
-          onPointerUp={(e) => {
-            if (stickPointerId.current === e.pointerId) resetStick();
-          }}
-          onPointerCancel={resetStick}
-        >
-          <div className="touch-stick-ring w-[62px] h-[62px] md:w-20 md:h-20 rounded-full border border-white/10" />
+        <div className="flex items-end gap-2">
           <div
-            className="touch-stick-knob absolute w-10 h-10 md:w-12 md:h-12 rounded-full bg-amber-400/90 border-2 border-white/80 shadow-md"
-            style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
-          />
-        </div>
-
-        {/* Compact side-mounted climb/descend icon buttons (keeps vertical screen height open) */}
-        <div className="flex flex-col gap-1.5 mb-0.5">
-          <button
-            type="button"
+            ref={stickRef}
+            className="touch-stick touch-joystick-zone relative w-[92px] h-[92px] md:w-28 md:h-28 rounded-full border border-white/25 bg-[#07101f]/55 backdrop-blur-xs flex items-center justify-center shadow-lg"
             onPointerDown={(e) => {
-              e.stopPropagation();
-              onClimb(true);
+              stickPointerId.current = e.pointerId;
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              updateStickFromEvent(e.clientX, e.clientY);
             }}
-            onPointerUp={() => onClimb(false)}
-            onPointerCancel={() => onClimb(false)}
-            aria-label="ارتفاع"
-            className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-sky-400/55 text-sky-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
+            onPointerMove={(e) => {
+              if (stickPointerId.current !== e.pointerId) return;
+              updateStickFromEvent(e.clientX, e.clientY);
+            }}
+            onPointerUp={(e) => {
+              if (stickPointerId.current === e.pointerId) resetStick();
+            }}
+            onPointerCancel={resetStick}
           >
-            <ArrowUp className="w-4 h-4" />
-          </button>
+            <div className="touch-stick-ring w-[62px] h-[62px] md:w-20 md:h-20 rounded-full border border-white/10" />
+            <div
+              className="touch-stick-knob absolute w-10 h-10 md:w-12 md:h-12 rounded-full bg-amber-400/90 border-2 border-white/80 shadow-md"
+              style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+            />
+          </div>
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onDescend(true);
-            }}
-            onPointerUp={() => onDescend(false)}
-            onPointerCancel={() => onDescend(false)}
-            aria-label="نزول"
-            className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-white/25 text-slate-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
-          >
-            <ArrowDown className="w-4 h-4" />
-          </button>
+          <div className="flex flex-col gap-1.5 mb-0.5">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onClimb(true);
+              }}
+              onPointerUp={() => onClimb(false)}
+              onPointerCancel={() => onClimb(false)}
+              aria-label="ارتفاع"
+              className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-sky-400/55 text-sky-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onDescend(true);
+              }}
+              onPointerUp={() => onDescend(false)}
+              onPointerCancel={() => onDescend(false)}
+              aria-label="نزول"
+              className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-white/25 text-slate-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Right-hand Ergonomic Landscape Combat Arc */}
-      <div className="pointer-events-auto fixed bottom-3 md:bottom-5 ow-safe-right ow-safe-bottom flex items-end gap-2">
+      {/* Right side: aim, boost, power-up, and fire only. */}
+      <div
+        className="touch-right-cluster pointer-events-auto flex items-end gap-2 z-20"
+        style={{
+          position: 'fixed',
+          left: 'auto',
+          right: 'max(10px, env(safe-area-inset-right))',
+          bottom: 'max(12px, env(safe-area-inset-bottom))',
+          direction: 'ltr',
+        }}
+      >
         <div className="flex flex-col items-end gap-1.5 mb-0.5">
           {!inSpace && phase === 'flight' && (
             <button

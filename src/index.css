@@ -76,6 +76,26 @@ body,
   touch-action: none;
 }
 
+.touch-left-cluster,
+.touch-right-cluster {
+  position: fixed !important;
+  direction: ltr !important;
+  pointer-events: auto;
+  isolation: isolate;
+}
+
+.touch-left-cluster {
+  left: max(10px, env(safe-area-inset-left)) !important;
+  right: auto !important;
+  bottom: max(12px, env(safe-area-inset-bottom)) !important;
+}
+
+.touch-right-cluster {
+  left: auto !important;
+  right: max(10px, env(safe-area-inset-right)) !important;
+  bottom: max(12px, env(safe-area-inset-bottom)) !important;
+}
+
 .ow-panel {
   background: var(--ow-surface);
   border: 1px solid var(--ow-border);
@@ -130,6 +150,14 @@ body,
 }
 
 @media (pointer: coarse) and (orientation: landscape) {
+  .touch-left-cluster {
+    left: max(12px, env(safe-area-inset-left));
+  }
+
+  .touch-right-cluster {
+    right: max(12px, env(safe-area-inset-right));
+  }
+
   .hangar-pilot-rail {
     top: max(6px, env(safe-area-inset-top)) !important;
     bottom: max(6px, env(safe-area-inset-bottom)) !important;
@@ -181,6 +209,56 @@ body,
   }
 }
 
+@media (pointer: coarse) and (orientation: portrait) {
+  .touch-left-cluster {
+    left: max(10px, env(safe-area-inset-left));
+  }
+
+  .touch-right-cluster {
+    right: max(10px, env(safe-area-inset-right));
+  }
+
+  .touch-stick {
+    width: 104px;
+    height: 104px;
+  }
+
+  .touch-stick-ring {
+    width: 72px;
+    height: 72px;
+  }
+
+  .touch-stick-knob {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch-altitude,
+  .touch-utility {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch-combat {
+    width: 48px;
+    height: 48px;
+  }
+
+  .touch-fire {
+    width: 72px;
+    height: 72px;
+  }
+
+  .touch-power {
+    width: 48px;
+    height: 48px;
+  }
+
+  .touch-right-cluster {
+    max-width: 132px;
+  }
+}
+
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
   .hangar-pilot-rail {
     width: 128px !important;
@@ -221,5 +299,64 @@ body,
   .touch-power {
     width: 42px;
     height: 42px;
+  }
+}
+
+/* Orientation is the reliable layout boundary for forced/toggled touch mode.
+   Keep movement and combat controls pinned to opposite screen edges even
+   when the browser does not report a coarse pointer. */
+@media (orientation: portrait) {
+  .touch-left-cluster {
+    left: max(10px, env(safe-area-inset-left));
+  }
+
+  .touch-right-cluster {
+    right: max(10px, env(safe-area-inset-right));
+  }
+
+  .touch-stick {
+    width: 104px;
+    height: 104px;
+  }
+
+  .touch-stick-ring {
+    width: 72px;
+    height: 72px;
+  }
+
+  .touch-stick-knob {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch-altitude,
+  .touch-utility {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch-combat {
+    width: 48px;
+    height: 48px;
+  }
+
+  .touch-fire {
+    width: 72px;
+    height: 72px;
+  }
+
+  .touch-power {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+@media (orientation: landscape) {
+  .touch-left-cluster {
+    left: max(12px, env(safe-area-inset-left));
+  }
+
+  .touch-right-cluster {
+    right: max(12px, env(safe-area-inset-right));
   }
 }
