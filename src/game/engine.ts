@@ -46,6 +46,8 @@ export interface ProjectedTarget {
 
 export interface HudSnapshot {
   connected: boolean;
+  spectator: boolean;
+  occupiedPilotIds: PilotId[];
   roomId: string;
   roomTitle: string;
   playerId: string | null;
@@ -176,6 +178,8 @@ export class OrbitalWingsEngine {
 
   // Local player state
   private pilotId: PilotId = 'pilot1';
+  private spectator = false;
+  private occupiedPilotIds: PilotId[] = [];
   private playerName = getPilotById('pilot1').callsign;
   private roomId = 'SKY1';
   private roomTitle = 'غرفة SKY1';
@@ -392,10 +396,12 @@ export class OrbitalWingsEngine {
   }
 
   public connectRoom(roomId: string, pilotId: PilotId, playerName: string, roomTitle?: string): void {
-    const nextRoomId = roomId.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) || 'SKY1';
+    void roomId;
+    const nextRoomId = 'SKY1';
     const roomChanged = this.roomId !== nextRoomId;
     this.roomId = nextRoomId;
-    this.roomTitle = roomTitle?.trim().slice(0, 28) || `غرفة ${this.roomId}`;
+    void roomTitle;
+    this.roomTitle = 'الميدان الرئيسي';
     this.pilotId = pilotId;
     this.playerName = playerName.trim().slice(0, 20) || getPilotById(pilotId).callsign;
     this.localRig.setPilotAppearance(pilotId);
@@ -482,6 +488,17 @@ export class OrbitalWingsEngine {
     this.setPilot(pilotId, playerName);
     if (!this.wsConnected || this.roomId !== roomId.toUpperCase()) {
       this.connectRoom(roomId, pilotId, playerName, roomTitle);
+    }
+    if (this.spectator) {
+      this.phase = 'flight';
+      this.inSpace = true;
+      this.localRig.root.visible = false;
+      this.pos.set(0, 360, 420);
+      this.speed = 0;
+      this.cameraMode = 'orbit';
+      this.showToast('أنت متفرج — شاهد الطيارين الخمسة والمباراة', 'info');
+      this.pushHudSnapshot();
+      return;
     }
     this.resetToRunway();
     this.cameraMode = 'chase';
@@ -806,8 +823,38 @@ export class OrbitalWingsEngine {
   private handleServerMessage(msg: Record<string, unknown>): void {
     const type = String(msg.type ?? '');
 
+    if (type === 'role:update') {
+      this.spectator = Boolean(msg.isSpectator);
+      this.localRig.root.visible = !this.spectator;
+      if (Array.isArray(msg.occupiedPilotIds)) {
+        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
+      }
+      if (this.spectator) {
+        this.phase = 'hangar';
+        this.localRig.root.visible = false;
+        this.showToast('الطائرة المختارة مشغولة أو اكتمل حد الخمسة — انتقلت إلى وضع المتفرج', 'warn');
+      } else {
+        this.localRig.root.visible = true;
+        this.showToast('تم حجز طيارك ويمكنك الانضمام للمباراة', 'power');
+      }
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (type === 'room:update') {
+      if (Array.isArray(msg.occupiedPilotIds)) {
+        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
+      }
+      this.pushHudSnapshot();
+      return;
+    }
+
     if (type === 'welcome') {
       this.myId = String(msg.id);
+      this.spectator = Boolean(msg.isSpectator);
+      if (Array.isArray(msg.occupiedPilotIds)) {
+        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
+      }
       if (typeof msg.roomTitle === 'string' && msg.roomTitle) {
         this.roomTitle = msg.roomTitle;
       }
@@ -855,12 +902,16 @@ export class OrbitalWingsEngine {
 
     if (type === 'snapshot') {
       const players = (msg.players as NetPlayerState[]) ?? [];
+      if (Array.isArray(msg.occupiedPilotIds)) {
+        this.occupiedPilotIds = msg.occupiedPilotIds as PilotId[];
+      }
       const seen = new Set<string>();
       for (const p of players) {
         if (p.id === this.myId) {
           this.score = p.score;
           this.kills = p.kills;
           this.deaths = p.deaths;
+          this.spectator = Boolean(p.isSpectator);
           continue;
         }
         seen.add(p.id);
@@ -1113,6 +1164,7 @@ export class OrbitalWingsEngine {
   }
 
   private fireCannon(): void {
+    if (this.spectator) return;
     const aimDir = this.getAimDirection(_v1);
     const quat = this.localRig.root.quaternion;
     const aiming = this.mouseAiming || this.touchAiming || this.keys.has('KeyQ');
@@ -1182,6 +1234,7 @@ export class OrbitalWingsEngine {
   }
 
   private useEquippedItem(): void {
+    if (this.spectator) return;
     if (!this.equippedItem || this.phase !== 'flight') return;
     const item = this.equippedItem;
     this.equippedItem = null;
@@ -1606,6 +1659,13 @@ export class OrbitalWingsEngine {
   }
 
   private stepLocalFlight(dt: number, now: number): void {
+    if (this.spectator) {
+      this.speed = 0;
+      this.hp = WORLD.MAX_HP;
+      this.localRig.root.visible = false;
+      this.audio.updateEngine(0, false, false);
+      return;
+    }
     if (this.phase === 'destroyed') {
       this.respawnTimer = Math.max(0, this.respawnTimer - dt);
       this.audio.updateEngine(0, false, false);
@@ -2329,6 +2389,8 @@ export class OrbitalWingsEngine {
 
     this.onHud({
       connected: this.wsConnected,
+      spectator: this.spectator,
+      occupiedPilotIds: [...this.occupiedPilotIds],
       roomId: this.roomId,
       roomTitle: this.roomTitle,
       playerId: this.myId,

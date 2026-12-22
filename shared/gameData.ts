@@ -16,6 +16,7 @@ export interface RoomSummary {
   id: string;
   title: string;
   players: number;
+  spectators?: number;
   hostName: string;
   inFlight: number;
   pilots: PilotId[];
@@ -278,6 +279,7 @@ export interface NetPlayerState {
   id: string;
   name: string;
   pilotId: PilotId;
+  isSpectator?: boolean;
   pos: Vec3;
   quat: Quat4;
   speed: number;

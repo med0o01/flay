@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, Check, Plus, RefreshCw, Users, X, LogIn } from 'lucide-react';
+import { Copy, Check, RefreshCw, Users, X, LogIn } from 'lucide-react';
 import { getPilotById, type RoomSummary } from '../../shared/gameData';
 
 interface Props {
@@ -19,22 +19,9 @@ export function RoomsModal({
   onJoinRoom,
   onRefresh,
 }: Props) {
-  const [newCode, setNewCode] = useState('');
-  const [newTitle, setNewTitle] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!open) return null;
-
-  const handleCreate = () => {
-    const code =
-      newCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) ||
-      `R${Math.floor(100 + Math.random() * 900)}`;
-    const title = newTitle.trim() || `غرفة ${code}`;
-    onJoinRoom(code, title);
-    setNewCode('');
-    setNewTitle('');
-    onClose();
-  };
 
   const handleCopy = async (id: string) => {
     const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(id)}`;
@@ -59,10 +46,10 @@ export function RoomsModal({
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-700/80">
           <div>
             <h2 className="font-display font-bold text-lg sm:text-xl text-white">
-              الغرف النشطة — التقِ مع أصدقائك
+              الغرفة الحالية — الميدان الرئيسي
             </h2>
             <p className="text-xs text-slate-400">
-              اختر أي غرفة مفتوحة للانضمام المباشر أو أنشئ غرفتك الخاصة وشارك رابطها
+              جميع المستخدمين يدخلون مباراة واحدة مشتركة
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -86,39 +73,11 @@ export function RoomsModal({
           </div>
         </div>
 
-        {/* Create new room bar */}
-        <div className="mt-3 flex flex-col sm:flex-row gap-2 pb-3 border-b border-slate-800">
-          <input
-            type="text"
-            value={newTitle}
-            maxLength={28}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="اسم الغرفة (مثال: سباق الفضاء)"
-            className="flex-1 h-10 rounded-lg bg-slate-900 border border-slate-700 px-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-          />
-          <input
-            type="text"
-            value={newCode}
-            maxLength={12}
-            onChange={(e) => setNewCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
-            placeholder="رمز (اختياري)"
-            className="sm:w-32 h-10 rounded-lg bg-slate-900 border border-slate-700 px-3 text-center font-hud-mono text-sm text-amber-300 focus:outline-none focus:border-amber-400"
-          />
-          <button
-            type="button"
-            onClick={handleCreate}
-            className="h-10 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إنشاء ودخول</span>
-          </button>
-        </div>
-
         {/* Active rooms list */}
         <div className="mt-3 flex-1 overflow-y-auto ow-scroll space-y-2 pr-0.5">
           {rooms.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-400">
-              لا توجد غرف أخرى مفتوحة حالياً. أنشئ غرفتك بالأعلى وشارك رابط الدعوة ليظهر أصدقاؤك هنا فوراً.
+              الميدان الرئيسي جاهز. شارك رابط الموقع ليظهر جميع المستخدمين معاً.
             </div>
           ) : (
             rooms.map((r) => {

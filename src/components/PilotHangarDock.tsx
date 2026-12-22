@@ -15,6 +15,7 @@ interface Props {
   onEnterAirport: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  occupiedPilotIds: PilotId[];
 }
 
 function StatBar({ label, value, colorClass }: { label: string; value: number; colorClass: string }) {
@@ -47,6 +48,7 @@ export function PilotHangarDock({
   onEnterAirport,
   isFullscreen,
   onToggleFullscreen,
+  occupiedPilotIds,
 }: Props) {
   const [sheetPilot, setSheetPilot] = useState<PilotProfile | null>(null);
   const [copied, setCopied] = useState(false);
@@ -120,12 +122,17 @@ export function PilotHangarDock({
         <div className="flex-1 overflow-y-auto space-y-1.5 sm:space-y-2 [@media(max-height:500px)]:space-y-1 pl-0.5 ow-scroll">
           {PILOTS.map((pilot) => {
             const active = pilot.id === selectedPilotId;
+            const occupied = occupiedPilotIds.includes(pilot.id) && !active;
             return (
               <button
                 key={pilot.id}
                 type="button"
                 onClick={() => onSelectPilot(pilot.id)}
+                disabled={occupied}
                 className={`group relative w-full flex flex-row items-center gap-2 rounded-xl p-1.5 sm:p-2 [@media(max-height:500px)]:p-1 text-right transition-all border ${
+                  occupied
+                    ? 'opacity-45 cursor-not-allowed bg-slate-950/70 border-slate-800'
+                    :
                   active
                     ? 'bg-slate-800/95 border-amber-400 shadow-lg sm:-translate-x-0.5'
                     : 'bg-slate-900/75 border-slate-700/70 hover:border-slate-500 hover:bg-slate-800/70'
@@ -185,15 +192,12 @@ export function PilotHangarDock({
           />
 
           <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              value={roomId}
-              maxLength={12}
-              onChange={(e) => onRoomChange(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
-              placeholder="الغرفة"
-              aria-label="رمز الغرفة"
-              className="flex-1 min-w-0 h-8 sm:h-9 [@media(max-height:500px)]:h-7 rounded-lg bg-slate-900 border border-slate-700 px-2 text-center font-hud-mono text-xs sm:text-sm [@media(max-height:500px)]:text-[11px] text-amber-300 focus:outline-none focus:border-amber-400"
-            />
+            <div
+              className="flex-1 min-w-0 h-8 sm:h-9 [@media(max-height:500px)]:h-7 rounded-lg bg-slate-900 border border-slate-700 px-2 flex items-center justify-center text-xs sm:text-sm text-amber-300"
+              title="الغرفة الوحيدة"
+            >
+              الميدان الرئيسي
+            </div>
             <button
               type="button"
               onClick={handleCopyLink}

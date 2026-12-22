@@ -67,11 +67,8 @@ interface RoomState {
 const rooms = new Map<string, RoomState>();
 
 function sanitizeRoomId(raw: unknown): string {
-  const cleaned = String(raw ?? 'SKY1')
-    .toUpperCase()
-    .replace(/[^A-Z0-9_-]/g, '')
-    .slice(0, 12);
-  return cleaned.length > 0 ? cleaned : 'SKY1';
+  void raw;
+  return 'SKY1';
 }
 
 function sanitizeRoomTitle(raw: unknown, fallback: string): string {
@@ -129,7 +126,7 @@ function getOrCreateRoom(roomId: string, title?: string): RoomState {
 
   const room: RoomState = {
     id: roomId,
-    title: sanitizeRoomTitle(title, `غرفة ${roomId}`),
+    title: 'الميدان الرئيسي',
     players: new Map(),
     crates,
     drones,
@@ -138,6 +135,12 @@ function getOrCreateRoom(roomId: string, title?: string): RoomState {
   };
   rooms.set(roomId, room);
   return room;
+}
+
+function occupiedPilotIds(room: RoomState): PilotId[] {
+  return Array.from(room.players.values())
+    .filter((p) => !p.state.isSpectator)
+    .map((p) => p.state.pilotId);
 }
 
 function broadcast(room: RoomState, payload: unknown, excludeId?: string): void {
@@ -170,14 +173,23 @@ async function startServer() {
       .filter((r) => r.players.size > 0)
       .map((r) => {
         const playersArr = Array.from(r.players.values());
+        const pilotsArr = playersArr
+          .filter((p) => !p.state.isSpectator)
+          .slice(0, 5)
+          .map((p) => p.state.pilotId);
+        const playerNamesArr = playersArr
+          .filter((p) => !p.state.isSpectator)
+          .slice(0, 6)
+          .map((p) => p.state.name);
         return {
           id: r.id,
           title: r.title,
-          players: playersArr.length,
+          players: pilotsArr.length,
+          spectators: playersArr.filter((p) => p.state.isSpectator).length,
           hostName: playersArr[0]?.state.name ?? 'طيار',
           inFlight: playersArr.filter((p) => p.state.phase === 'flight' || p.state.phase === 'runway').length,
-          pilots: playersArr.slice(0, 5).map((p) => p.state.pilotId),
-          playerNames: playersArr.slice(0, 6).map((p) => p.state.name),
+          pilots: pilotsArr,
+          playerNames: playerNamesArr,
         };
       })
       .sort((a, b) => b.players - a.players)
@@ -222,11 +234,17 @@ async function startServer() {
         const room = getOrCreateRoom(roomId, roomTitle);
         const spawnSlot = room.players.size % 5;
         const spawnX = (spawnSlot - 2) * 18;
+        const occupied = occupiedPilotIds(room);
+        const pilotSlotsUsed = occupied.length;
+        const isSpectator =
+          pilotSlotsUsed >= 5 ||
+          occupied.includes(pilotId);
 
         const state: NetPlayerState = {
           id: playerId,
           name,
-          pilotId,
+          pilotId: isSpectator ? pilotId : pilotId,
+          isSpectator,
           pos: { x: spawnX, y: 2.3, z: WORLD.RUNWAY_START_Z - 15 },
           quat: { x: 0, y: 0, z: 0, w: 1 },
           speed: 0,
@@ -257,6 +275,8 @@ async function startServer() {
             id: playerId,
             roomId: room.id,
             roomTitle: room.title,
+            isSpectator,
+            occupiedPilotIds: occupiedPilotIds(room),
             players: Array.from(room.players.values()).map((p) => p.state),
             crates: Array.from(room.crates.values()).map((c) => ({ id: c.id, active: c.active })),
             drones: Array.from(room.drones.values()),
@@ -281,8 +301,27 @@ async function startServer() {
       if (type === 'profile') {
         const pilotId = sanitizePilotId(data.pilotId);
         const pilot = getPilotById(pilotId);
+        const selfPilotId = currentPlayer.state.isSpectator ? null : currentPlayer.state.pilotId;
+        const occupied = occupiedPilotIds(currentRoom).filter(
+          (id, index, all) => all.indexOf(id) === index && id !== selfPilotId,
+        );
+        const canUsePilot = !occupied.includes(pilotId) && occupied.length < 5;
+        currentPlayer.state.isSpectator = !canUsePilot;
         currentPlayer.state.pilotId = pilotId;
         currentPlayer.state.name = sanitizeName(data.name, pilot.callsign);
+        if (currentPlayer.state.isSpectator) {
+          currentPlayer.state.phase = 'hangar';
+        }
+        ws.send(JSON.stringify({
+          type: 'role:update',
+          isSpectator: currentPlayer.state.isSpectator,
+          occupiedPilotIds: occupiedPilotIds(currentRoom),
+        }));
+        broadcast(currentRoom, {
+          type: 'room:update',
+          occupiedPilotIds: occupiedPilotIds(currentRoom),
+          playerCount: currentRoom.players.size,
+        });
         return;
       }
 
@@ -309,6 +348,7 @@ async function startServer() {
       }
 
       if (type === 'fire') {
+        if (currentPlayer.state.isSpectator) return;
         const kindRaw = String(data.kind ?? 'laser');
         const kind =
           kindRaw === 'homing_rocket' || kindRaw === 'triple_rocket' || kindRaw === 'emp_mine'
@@ -342,6 +382,7 @@ async function startServer() {
       }
 
       if (type === 'pickup') {
+        if (currentPlayer.state.isSpectator) return;
         const crateId = String(data.crateId ?? '');
         const crate = currentRoom.crates.get(crateId);
         if (!crate || !crate.active) return;
@@ -357,6 +398,7 @@ async function startServer() {
       }
 
       if (type === 'repair') {
+        if (currentPlayer.state.isSpectator) return;
         if (currentPlayer.state.phase !== 'destroyed') {
           currentPlayer.state.hp = Math.min(WORLD.MAX_HP, currentPlayer.state.hp + 45);
           broadcast(currentRoom, {
@@ -369,6 +411,7 @@ async function startServer() {
       }
 
       if (type === 'hit') {
+        if (currentPlayer.state.isSpectator) return;
         const victimId = String(data.victimId ?? '');
         const weaponRaw = String(data.weapon ?? 'laser');
         const weapon =
@@ -549,6 +592,7 @@ async function startServer() {
         type: 'snapshot',
         players: Array.from(room.players.values()).map((p) => p.state),
         drones: Array.from(room.drones.values()),
+        occupiedPilotIds: occupiedPilotIds(room),
       });
     }
   }, 50);

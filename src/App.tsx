@@ -38,11 +38,6 @@ import { RotatePrompt } from './components/RotatePrompt';
 import { TouchControls } from './components/TouchControls';
 
 function getInitialRoom(): string {
-  const params = new URLSearchParams(window.location.search);
-  const fromUrl = params.get('room');
-  if (fromUrl) {
-    return fromUrl.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) || 'SKY1';
-  }
   return 'SKY1';
 }
 
@@ -108,6 +103,8 @@ function detectPortraitMobile(): boolean {
 
 const INITIAL_HUD: HudSnapshot = {
   connected: false,
+  spectator: false,
+  occupiedPilotIds: [],
   roomId: 'SKY1',
   roomTitle: 'غرفة SKY1',
   playerId: null,
@@ -152,7 +149,7 @@ export default function App() {
   const [selectedPilotId, setSelectedPilotId] = useState<PilotId>('pilot1');
   const [playerName, setPlayerName] = useState<string>(PILOTS[0].callsign);
   const [roomId, setRoomId] = useState<string>(getInitialRoom);
-  const [roomTitle, setRoomTitle] = useState<string>(`غرفة ${getInitialRoom()}`);
+  const [roomTitle, setRoomTitle] = useState<string>('الميدان الرئيسي');
   const [activeRooms, setActiveRooms] = useState<RoomSummary[]>([]);
   const [showRoomsModal, setShowRoomsModal] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -257,9 +254,11 @@ export default function App() {
   };
 
   const handleRoomChange = (nextId: string, nextTitle?: string) => {
-    const clean = nextId.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) || 'SKY1';
+    void nextId;
+    void nextTitle;
+    const clean = 'SKY1';
     setRoomId(clean);
-    const title = nextTitle?.trim() || `غرفة ${clean}`;
+    const title = 'الميدان الرئيسي';
     setRoomTitle(title);
     engineRef.current?.connectRoom(clean, selectedPilotId, playerName, title);
     void fetchRooms();
@@ -290,7 +289,7 @@ export default function App() {
     }
   };
 
-  const isPlaying = hud.phase === 'flight' || hud.phase === 'runway';
+  const isPlaying = !hud.spectator && (hud.phase === 'flight' || hud.phase === 'runway');
   const hideCursor = hud.phase === 'flight' && hud.pointerLocked && !touchMode;
   const itemMeta = hud.equippedItem ? POWER_UPS[hud.equippedItem] : null;
   const myPilot = getPilotById(selectedPilotId);
@@ -311,6 +310,12 @@ export default function App() {
           }
         }}
       />
+
+      {hud.spectator && (
+        <div className="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-lg bg-slate-950/85 border border-sky-400/50 text-sky-200 text-xs sm:text-sm font-display font-bold shadow-xl">
+          وضع متفرج — يشاهد المباراة مباشرة
+        </div>
+      )}
 
       {/* Edge damage flash overlay */}
       {hud.damageFlashAlpha > 0.02 && (
@@ -338,6 +343,7 @@ export default function App() {
           onEnterAirport={handleEnterAirport}
           isFullscreen={isFullscreen}
           onToggleFullscreen={() => void handleToggleFullscreen()}
+          occupiedPilotIds={hud.occupiedPilotIds}
         />
       )}
 
