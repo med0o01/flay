@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowUp, Camera, Crosshair, Flame, RotateCw, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Crosshair, Flame, RotateCw, Zap } from 'lucide-react';
 import { POWER_UPS, type CameraViewMode, type PowerUpType } from '../../shared/gameData';
 import { PowerUpIcon } from './PowerUpIcon';
 
@@ -75,10 +75,10 @@ export function TouchControls({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 select-none">
-      {/* Upper drag-to-aim area for effortless touch steering */}
+      {/* Wide unobstructed center drag-to-aim touch zone */}
       {phase === 'flight' && (
         <div
-          className="pointer-events-auto absolute inset-x-0 top-14 bottom-44 touch-joystick-zone"
+          className="pointer-events-auto absolute inset-x-0 top-14 bottom-32 touch-joystick-zone"
           onPointerDown={(e) => {
             if (lookPointerId.current !== null) return;
             lookPointerId.current = e.pointerId;
@@ -101,62 +101,38 @@ export function TouchControls({
         />
       )}
 
-      {/* Left-hand Virtual Flight Stick + Altitude + Camera buttons */}
-      <div className="pointer-events-auto fixed bottom-5 left-4 sm:bottom-8 sm:left-7 flex flex-col items-center gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onClimb(true);
-            }}
-            onPointerUp={() => onClimb(false)}
-            onPointerCancel={() => onClimb(false)}
-            className="touch-joystick-zone h-10 px-2.5 rounded-full bg-slate-900/90 border border-sky-400/60 text-sky-200 text-[11px] font-display font-bold flex items-center gap-0.5 shadow-md active:scale-90"
-          >
-            <ArrowUp className="w-3.5 h-3.5" />
-            <span>ارتفاع</span>
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onDescend(true);
-            }}
-            onPointerUp={() => onDescend(false)}
-            onPointerCancel={() => onDescend(false)}
-            className="touch-joystick-zone h-10 px-2.5 rounded-full bg-slate-900/90 border border-slate-500/70 text-slate-200 text-[11px] font-display font-bold flex items-center gap-0.5 shadow-md active:scale-90"
-          >
-            <ArrowUp className="w-3.5 h-3.5 rotate-180" />
-            <span>نزول</span>
-          </button>
-
+      {/* Subtle utility icon pair tucked at upper-right (clears top header bar on landscape phones) */}
+      {phase === 'flight' && (
+        <div className="pointer-events-auto fixed top-14 ow-safe-right flex items-center gap-1.5 z-20">
           <button
             type="button"
             onClick={onToggleCamera}
-            className={`touch-joystick-zone h-10 px-2.5 rounded-full border text-[11px] font-display font-bold flex items-center gap-1 shadow-md ${
+            aria-label="تبديل الكاميرا"
+            className={`touch-joystick-zone w-9 h-9 rounded-full border flex items-center justify-center shadow-md active:scale-90 transition ${
               cameraMode === 'front'
                 ? 'bg-sky-400 text-slate-950 border-white'
-                : 'bg-[#081224]/85 text-white border-white/25'
+                : 'bg-[#081224]/70 text-white border-white/25 backdrop-blur-xs'
             }`}
           >
-            <Camera className="w-3.5 h-3.5" />
+            <Camera className="w-4 h-4" />
           </button>
 
           <button
             type="button"
             onClick={onLevelOut}
-            className="touch-joystick-zone h-10 w-10 rounded-full bg-[#081224]/85 text-slate-200 border border-white/25 flex items-center justify-center shadow-md"
-            aria-label="توازن"
+            aria-label="توازن الطائرة"
+            className="touch-joystick-zone w-9 h-9 rounded-full bg-[#081224]/70 text-slate-200 border border-white/25 backdrop-blur-xs flex items-center justify-center shadow-md active:scale-90 transition"
           >
-            <RotateCw className="w-3.5 h-3.5" />
+            <RotateCw className="w-4 h-4" />
           </button>
         </div>
+      )}
 
+      {/* Left-hand Landscape Thumb Cluster: Sleek Stick + Side Altitude Pair */}
+      <div className="pointer-events-auto fixed bottom-3 md:bottom-5 ow-safe-left ow-safe-bottom flex items-end gap-2">
         <div
           ref={stickRef}
-          className="touch-joystick-zone relative w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-white/25 bg-[#07101f]/75 flex items-center justify-center shadow-lg"
+          className="touch-joystick-zone relative w-[92px] h-[92px] md:w-28 md:h-28 rounded-full border border-white/25 bg-[#07101f]/55 backdrop-blur-xs flex items-center justify-center shadow-lg"
           onPointerDown={(e) => {
             stickPointerId.current = e.pointerId;
             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -171,72 +147,102 @@ export function TouchControls({
           }}
           onPointerCancel={resetStick}
         >
-          <div className="w-20 h-20 rounded-full border border-white/10" />
+          <div className="w-[62px] h-[62px] md:w-20 md:h-20 rounded-full border border-white/10" />
           <div
-            className="absolute w-12 h-12 rounded-full bg-amber-400/95 border-2 border-white/80 shadow-md"
+            className="absolute w-10 h-10 md:w-12 md:h-12 rounded-full bg-amber-400/90 border-2 border-white/80 shadow-md"
             style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
           />
         </div>
-        <span className="text-[11px] font-medium text-slate-200/80">توجيه</span>
-      </div>
 
-      {/* Right-hand Ergonomic Combat Cluster */}
-      <div className="pointer-events-auto fixed bottom-5 right-4 sm:bottom-8 sm:right-7 flex flex-col items-end gap-2.5">
-        <div className="flex items-center gap-2">
-          {!inSpace && (
-            <button
-              type="button"
-              onClick={onLaunchSpace}
-              className="touch-joystick-zone h-12 px-3.5 rounded-full bg-sky-500/95 text-slate-950 font-display font-bold text-xs flex items-center gap-1 shadow-lg active:scale-95"
-            >
-              <ArrowUp className="w-4 h-4" />
-              <span>للفضاء</span>
-            </button>
-          )}
-
-          {itemMeta && (
-            <button
-              type="button"
-              onClick={onUseItem}
-              className="touch-joystick-zone w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 border-white/80 text-white flex flex-col items-center justify-center shadow-lg active:scale-90"
-              style={{ backgroundColor: itemMeta.color }}
-              aria-label={itemMeta.label}
-            >
-              <PowerUpIcon type={itemMeta.id} className="w-6 h-6" />
-              <span className="text-[10px] font-bold leading-none mt-0.5">{itemMeta.shortLabel}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-end gap-2.5">
+        {/* Compact side-mounted climb/descend icon buttons (keeps vertical screen height open) */}
+        <div className="flex flex-col gap-1.5 mb-0.5">
           <button
             type="button"
             onPointerDown={(e) => {
               e.stopPropagation();
-              onBoost(true);
+              onClimb(true);
             }}
-            onPointerUp={() => onBoost(false)}
-            onPointerCancel={() => onBoost(false)}
-            className="touch-joystick-zone w-14 h-14 rounded-full bg-amber-500/95 text-slate-950 border border-amber-200/80 flex flex-col items-center justify-center shadow-lg active:scale-90"
-            aria-label="تيربو"
+            onPointerUp={() => onClimb(false)}
+            onPointerCancel={() => onClimb(false)}
+            aria-label="ارتفاع"
+            className="touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-sky-400/55 text-sky-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
           >
-            <Zap className="w-5 h-5" />
-            <span className="text-[10px] font-bold">تيربو</span>
+            <ArrowUp className="w-4 h-4" />
           </button>
 
           <button
             type="button"
-            onClick={() => onAim(!aiming)}
-            className={`touch-joystick-zone w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center shadow-lg active:scale-90 ${
-              aiming
-                ? 'bg-red-500 text-white border-white'
-                : 'bg-[#0a1324]/90 text-sky-300 border-sky-400/60'
-            }`}
-            aria-label="تصويب"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onDescend(true);
+            }}
+            onPointerUp={() => onDescend(false)}
+            onPointerCancel={() => onDescend(false)}
+            aria-label="نزول"
+            className="touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-white/25 text-slate-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
           >
-            <Crosshair className="w-5 h-5" />
-            <span className="text-[10px] font-bold">تصويب</span>
+            <ArrowDown className="w-4 h-4" />
           </button>
+        </div>
+      </div>
+
+      {/* Right-hand Ergonomic Landscape Combat Arc */}
+      <div className="pointer-events-auto fixed bottom-3 md:bottom-5 ow-safe-right ow-safe-bottom flex items-end gap-2">
+        <div className="flex flex-col items-end gap-1.5 mb-0.5">
+          {!inSpace && phase === 'flight' && (
+            <button
+              type="button"
+              onClick={onLaunchSpace}
+              className="touch-joystick-zone h-8 px-2.5 rounded-full bg-sky-500/90 text-slate-950 font-display font-bold text-[10px] flex items-center gap-1 shadow-md active:scale-90"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+              <span>للفضاء</span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onBoost(true);
+              }}
+              onPointerUp={() => onBoost(false)}
+              onPointerCancel={() => onBoost(false)}
+              aria-label="تيربو"
+              className="touch-joystick-zone w-11 h-11 md:w-12 md:h-12 rounded-full bg-amber-500/90 text-slate-950 border border-amber-200/80 flex items-center justify-center shadow-lg active:scale-90"
+            >
+              <Zap className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onAim(!aiming)}
+              aria-label="تصويب"
+              className={`touch-joystick-zone w-11 h-11 md:w-12 md:h-12 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 backdrop-blur-xs ${
+                aiming
+                  ? 'bg-amber-400 text-slate-950 border-white'
+                  : 'bg-[#0a1324]/75 text-sky-300 border-sky-400/60'
+              }`}
+            >
+              <Crosshair className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Fire trigger + optional Power-up bubble directly above it */}
+        <div className="flex flex-col items-center gap-2">
+          {itemMeta && (
+            <button
+              type="button"
+              onClick={onUseItem}
+              className="touch-joystick-zone w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-white/85 text-white flex items-center justify-center shadow-lg active:scale-90"
+              style={{ backgroundColor: itemMeta.color }}
+              aria-label={itemMeta.label}
+            >
+              <PowerUpIcon type={itemMeta.id} className="w-5 h-5 md:w-6 md:h-6" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -253,13 +259,12 @@ export function TouchControls({
               setFiring(false);
               onFire(false);
             }}
-            className={`touch-joystick-zone w-20 h-20 sm:w-22 sm:h-22 rounded-full border-2 border-white/85 flex flex-col items-center justify-center shadow-xl transition-transform ${
-              firing ? 'bg-red-500 scale-90' : 'bg-red-600/95'
+            className={`touch-joystick-zone w-16 h-16 md:w-18 md:h-18 rounded-full border-2 border-white/85 flex items-center justify-center shadow-xl transition-transform ${
+              firing ? 'bg-red-500 scale-90' : 'bg-red-600/90'
             } text-white`}
             aria-label="إطلاق"
           >
-            <Flame className="w-7 h-7" />
-            <span className="text-xs font-display font-bold">إطلاق</span>
+            <Flame className="w-7 h-7 md:w-8 md:h-8" />
           </button>
         </div>
       </div>

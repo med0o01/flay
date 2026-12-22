@@ -10,6 +10,7 @@ import {
   Flame,
   Gamepad2,
   LogOut,
+  Menu,
   MousePointerClick,
   PlaneTakeoff,
   RotateCw,
@@ -17,6 +18,7 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -30,6 +32,7 @@ import { OrbitalWingsEngine, type HudSnapshot } from './game/engine';
 import { PilotHangarDock } from './components/PilotHangarDock';
 import { PowerUpIcon } from './components/PowerUpIcon';
 import { RoomsModal } from './components/RoomsModal';
+import { RotatePrompt } from './components/RotatePrompt';
 import { TouchControls } from './components/TouchControls';
 
 function getInitialRoom(): string {
@@ -48,6 +51,11 @@ function detectTouchDevice(): boolean {
     'ontouchstart' in window ||
     navigator.maxTouchPoints > 0
   );
+}
+
+function detectPortraitMobile(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerHeight > window.innerWidth && (detectTouchDevice() || window.innerWidth < 768);
 }
 
 const INITIAL_HUD: HudSnapshot = {
@@ -100,7 +108,10 @@ export default function App() {
   const [activeRooms, setActiveRooms] = useState<RoomSummary[]>([]);
   const [showRoomsModal, setShowRoomsModal] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [touchMode, setTouchMode] = useState<boolean>(detectTouchDevice);
+  const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(detectPortraitMobile);
+  const [rotateDismissed, setRotateDismissed] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const fetchRooms = useCallback(async () => {
@@ -143,6 +154,22 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [fetchRooms]);
 
+  // Track phone/tablet portrait orientation so we prompt users to rotate to landscape
+  useEffect(() => {
+    const updateOrientation = () => {
+      const portrait = detectPortraitMobile();
+      setIsPortraitMobile(portrait);
+      if (!portrait) setRotateDismissed(false);
+    };
+    updateOrientation();
+    window.addEventListener('resize', updateOrientation);
+    window.addEventListener('orientationchange', updateOrientation);
+    return () => {
+      window.removeEventListener('resize', updateOrientation);
+      window.removeEventListener('orientationchange', updateOrientation);
+    };
+  }, []);
+
   const handleSelectPilot = (id: PilotId) => {
     setSelectedPilotId(id);
     const pilot = getPilotById(id);
@@ -175,6 +202,7 @@ export default function App() {
   const handleExitGame = () => {
     setShowLeaderboard(false);
     setShowRoomsModal(false);
+    setShowMobileMenu(false);
     engineRef.current?.returnToHangar();
     void fetchRooms();
   };
@@ -242,29 +270,53 @@ export default function App() {
       {/* Stage 2 & 3: Active Airport / Space Combat HUD */}
       {(isPlaying || hud.phase === 'destroyed') && (
         <>
-          {/* Compact Top Status & Action Bar */}
-          <header className="pointer-events-none fixed top-0 inset-x-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 ow-safe-top">
-            <div className="pointer-events-auto flex items-center gap-2 ow-panel rounded-lg px-2.5 py-1.5 text-xs">
+          {/* Compact Top Status & Action Bar (decluttered with Menu popover in touch mode) */}
+          <header className="pointer-events-none fixed top-0 inset-x-0 z-25 flex items-center justify-between gap-2 px-2.5 sm:px-5 py-2 sm:py-2.5 ow-safe-top ow-safe-x">
+            <div className="pointer-events-auto flex items-center gap-2 ow-panel rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 text-xs">
               <img
                 src={myPilot.portraitUrl}
                 alt={playerName}
                 referrerPolicy="no-referrer"
-                className="w-8 h-8 rounded-full object-cover object-top bg-slate-800 border border-amber-400/80"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover object-top bg-slate-800 border border-amber-400/80 shrink-0"
               />
-              <div className="leading-tight">
-                <div className="font-display font-bold text-white text-xs max-w-[100px] truncate">
-                  {playerName}
+              <div className="leading-tight min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-display font-bold text-white text-[11px] sm:text-xs max-w-[82px] sm:max-w-[100px] truncate">
+                    {playerName}
+                  </span>
+                  <span className="font-hud-mono text-[10px] sm:text-[11px] text-amber-300 shrink-0">
+                    {hud.score}ن{!touchMode ? ` · ${hud.kills} إسقاط` : ''}
+                  </span>
                 </div>
-                <div className="font-hud-mono text-[11px] text-amber-300">
-                  {hud.score} ن · {hud.kills} إسقاط
-                </div>
+                {touchMode ? (
+                  <div className="flex items-center gap-1.5 mt-1">
+                    <div className="w-14 h-1.5 rounded-full bg-slate-800 overflow-hidden" title="الهيكل">
+                      <div
+                        className={`h-full transition-all ${
+                          hud.hp > 45 ? 'bg-emerald-400' : hud.hp > 20 ? 'bg-amber-400' : 'bg-red-500'
+                        }`}
+                        style={{ width: `${Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100))}%` }}
+                      />
+                    </div>
+                    <div className="w-10 h-1.5 rounded-full bg-slate-800 overflow-hidden" title="تيربو">
+                      <div
+                        className="h-full bg-amber-400 transition-all"
+                        style={{ width: `${hud.boostEnergy}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="font-hud-mono text-[11px] text-slate-300">
+                    {hud.kills} إسقاط
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Flight Telemetry Strip */}
-            <div className="ow-panel rounded-lg px-3 py-1.5 flex items-center gap-2 sm:gap-3 text-[11px] sm:text-xs">
+            <div className="ow-panel rounded-lg px-2.5 sm:px-3 py-1 sm:py-1.5 flex items-center gap-1.5 sm:gap-3 text-[11px] sm:text-xs shrink-0">
               <span className={hud.inSpace ? 'text-sky-300 font-bold' : 'text-amber-300 font-bold'}>
-                {hud.inSpace ? 'الفضاء الخارجي' : 'غلاف الأرض'}
+                {hud.inSpace ? (touchMode ? 'الفضاء' : 'الفضاء الخارجي') : (touchMode ? 'الأرض' : 'غلاف الأرض')}
               </span>
               <span className="text-slate-600">·</span>
               <span className="font-hud-mono text-white">{hud.altitude} م</span>
@@ -272,97 +324,192 @@ export default function App() {
               <span className="hidden md:inline font-hud-mono text-sky-200">{hud.speedKmh} كم/س</span>
             </div>
 
-            {/* Every Action Has a Clear Button */}
-            <div className="pointer-events-auto flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  engineRef.current?.exitPointerLock();
-                  void fetchRooms();
-                  setShowRoomsModal(true);
-                }}
-                className="ow-panel hover:bg-slate-800 h-9 px-2.5 rounded-lg flex items-center gap-1 text-xs text-slate-100"
-                title="تصفح الغرف"
-              >
-                <DoorOpen className="w-3.5 h-3.5 text-amber-300" />
-                <span className="hidden lg:inline font-hud-mono">{hud.roomId}</span>
-                <span className="text-slate-300 font-hud-mono">({hud.onlineCount})</span>
-              </button>
+            {/* Actions: Full direct toolbar on desktop; single clean Menu + Exit pair on phones/tablets */}
+            <div className="pointer-events-auto relative flex items-center gap-1.5 shrink-0">
+              {!touchMode ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.exitPointerLock();
+                      void fetchRooms();
+                      setShowRoomsModal(true);
+                    }}
+                    className="ow-panel hover:bg-slate-800 h-9 px-2.5 rounded-lg flex items-center gap-1 text-xs text-slate-100"
+                    title="تصفح الغرف"
+                  >
+                    <DoorOpen className="w-3.5 h-3.5 text-amber-300" />
+                    <span className="hidden lg:inline font-hud-mono">{hud.roomId}</span>
+                    <span className="text-slate-300 font-hud-mono">({hud.onlineCount})</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleCopyInvite}
-                title="نسخ رابط الغرفة"
-                className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-slate-200"
-                aria-label="نسخ الدعوة"
-              >
-                {copiedInvite ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-sky-300" />}
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyInvite}
+                    title="نسخ رابط الغرفة"
+                    className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-slate-200"
+                    aria-label="نسخ الدعوة"
+                  >
+                    {copiedInvite ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-sky-300" />}
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setShowLeaderboard((v) => !v)}
-                className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-amber-300"
-                aria-label="الترتيب"
-                title="ترتيب الطيارين"
-              >
-                <Trophy className="w-4 h-4" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowLeaderboard((v) => !v)}
+                    className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-amber-300"
+                    aria-label="الترتيب"
+                    title="ترتيب الطيارين"
+                  >
+                    <Trophy className="w-4 h-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setTouchMode((v) => !v)}
-                className={`ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center ${
-                  touchMode ? 'text-sky-300' : 'text-slate-300'
-                }`}
-                aria-label="تبديل أزرار اللمس"
-                title="تبديل تحكم الجوال / الكمبيوتر"
-              >
-                <Gamepad2 className="w-4 h-4" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileMenu(false);
+                      setTouchMode(true);
+                    }}
+                    className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-slate-300"
+                    aria-label="تبديل أزرار اللمس"
+                    title="تبديل تحكم الجوال / الكمبيوتر"
+                  >
+                    <Gamepad2 className="w-4 h-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => engineRef.current?.toggleMute()}
-                className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-slate-200"
-                aria-label="الصوت"
-                title="كتم / تشغيل الصوت"
-              >
-                {hud.muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleMute()}
+                    className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-slate-200"
+                    aria-label="الصوت"
+                    title="كتم / تشغيل الصوت"
+                  >
+                    {hud.muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowMobileMenu((v) => !v)}
+                  className="ow-panel hover:bg-slate-800 h-8 w-8 sm:h-9 sm:w-9 rounded-lg flex items-center justify-center text-slate-100"
+                  aria-label="القائمة"
+                  title="القائمة"
+                >
+                  {showMobileMenu ? <X className="w-4 h-4 text-amber-300" /> : <Menu className="w-4 h-4" />}
+                </button>
+              )}
 
               {/* Prominent EXIT GAME button */}
               <button
                 type="button"
                 onClick={handleExitGame}
-                className="h-9 px-2.5 sm:px-3 rounded-lg bg-red-600/90 hover:bg-red-500 text-white font-display font-bold text-xs flex items-center gap-1 shadow"
+                className="h-8 sm:h-9 px-2 sm:px-3 rounded-lg bg-red-600/90 hover:bg-red-500 text-white font-display font-bold text-xs flex items-center gap-1 shadow"
                 aria-label="خروج من الجيم"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">خروج</span>
               </button>
+
+              {/* Compact Mobile/Tablet Menu Popover */}
+              {touchMode && showMobileMenu && (
+                <div className="absolute left-0 top-10 w-48 ow-panel-strong rounded-xl p-1.5 shadow-2xl flex flex-col gap-1 z-30">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileMenu(false);
+                      void fetchRooms();
+                      setShowRoomsModal(true);
+                    }}
+                    className="h-9 px-2.5 rounded-lg hover:bg-slate-800 text-slate-100 text-xs font-display font-bold flex items-center gap-2 text-right"
+                  >
+                    <DoorOpen className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="flex-1 truncate">الغرف ({hud.onlineCount})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleCopyInvite();
+                      setShowMobileMenu(false);
+                    }}
+                    className="h-9 px-2.5 rounded-lg hover:bg-slate-800 text-slate-100 text-xs font-display font-bold flex items-center gap-2 text-right"
+                  >
+                    {copiedInvite ? (
+                      <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-sky-300 shrink-0" />
+                    )}
+                    <span className="flex-1 truncate">{copiedInvite ? 'تم نسخ الرابط' : 'نسخ رابط الغرفة'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileMenu(false);
+                      setShowLeaderboard((v) => !v);
+                    }}
+                    className="h-9 px-2.5 rounded-lg hover:bg-slate-800 text-slate-100 text-xs font-display font-bold flex items-center gap-2 text-right"
+                  >
+                    <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="flex-1 truncate">الترتيب</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.toggleMute();
+                      setShowMobileMenu(false);
+                    }}
+                    className="h-9 px-2.5 rounded-lg hover:bg-slate-800 text-slate-100 text-xs font-display font-bold flex items-center gap-2 text-right"
+                  >
+                    {hud.muted ? (
+                      <VolumeX className="w-4 h-4 text-red-400 shrink-0" />
+                    ) : (
+                      <Volume2 className="w-4 h-4 text-slate-200 shrink-0" />
+                    )}
+                    <span className="flex-1 truncate">{hud.muted ? 'تشغيل الصوت' : 'كتم الصوت'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileMenu(false);
+                      setTouchMode(false);
+                    }}
+                    className="h-9 px-2.5 rounded-lg hover:bg-slate-800 text-sky-300 text-xs font-display font-bold flex items-center gap-2 text-right border-t border-slate-700/70 pt-1"
+                  >
+                    <Gamepad2 className="w-4 h-4 shrink-0" />
+                    <span className="flex-1 truncate">وضع الكمبيوتر</span>
+                  </button>
+                </div>
+              )}
             </div>
           </header>
 
           {/* Rear Threat Alert Button — instant flip to Front Hero Camera to see pursuer & pilot's face! */}
           {hud.phase === 'flight' && hud.rearThreatCount > 0 && hud.cameraMode === 'chase' && (
-            <div className="fixed top-16 left-1/2 -translate-x-1/2 z-25">
+            <div className="fixed top-13 sm:top-16 left-1/2 -translate-x-1/2 z-25">
               <button
                 type="button"
                 onClick={() => engineRef.current?.toggleCameraMode()}
-                className="px-3.5 py-1.5 rounded-lg bg-red-600/95 border border-red-200 text-white font-display font-bold text-xs flex items-center gap-1.5 shadow-xl"
+                className="px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-lg bg-red-600/95 border border-red-200 text-white font-display font-bold text-[11px] sm:text-xs flex items-center gap-1.5 shadow-xl whitespace-nowrap"
               >
-                <AlertTriangle className="w-4 h-4 text-amber-300" />
-                <span>تحذير: {hud.rearThreatCount} طائرة خلفك — اضغط لرؤية الخلف (V)</span>
+                <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />
+                <span>
+                  {touchMode
+                    ? `${hud.rearThreatCount} خلفك — اضغط للمنظور الأمامي`
+                    : `تحذير: ${hud.rearThreatCount} طائرة خلفك — اضغط لرؤية الخلف (V)`}
+                </span>
               </button>
             </div>
           )}
 
           {/* Front View Indicator Banner */}
           {hud.phase === 'flight' && hud.cameraMode === 'front' && (
-            <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20">
-              <div className="px-3.5 py-1 rounded-lg bg-sky-500/90 text-slate-950 font-display font-bold text-xs border border-white/70 shadow-lg">
-                منظور أمامي: وجه الطيار ومن خلفك (اضغط V للعودة)
+            <div className="pointer-events-none fixed top-13 sm:top-16 left-1/2 -translate-x-1/2 z-20">
+              <div className="px-3 py-1 sm:px-3.5 rounded-lg bg-sky-500/90 text-slate-950 font-display font-bold text-[11px] sm:text-xs border border-white/70 shadow-lg whitespace-nowrap">
+                {touchMode
+                  ? 'منظور أمامي: وجه الطيار'
+                  : 'منظور أمامي: وجه الطيار ومن خلفك (اضغط V للعودة)'}
               </div>
             </div>
           )}
@@ -400,8 +547,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Compact Kill Feed */}
-          {hud.killFeed.length > 0 && hud.phase === 'flight' && (
+          {/* Compact Kill Feed (hidden on touch mode to keep phone/tablet viewports uncluttered) */}
+          {!touchMode && hud.killFeed.length > 0 && hud.phase === 'flight' && (
             <div className="pointer-events-none fixed top-14 right-3 sm:right-5 z-10 flex flex-col gap-1 items-end max-w-[220px]">
               {hud.killFeed.slice(0, 3).map((kf) => (
                 <div
@@ -557,31 +704,31 @@ export default function App() {
 
           {/* Airport Runway Takeoff Prompt + Camera Preview Button */}
           {hud.phase === 'runway' && (
-            <div className="fixed bottom-12 sm:bottom-14 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2.5">
+            <div className="fixed bottom-4 md:bottom-12 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 ow-safe-bottom">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => engineRef.current?.triggerLaunchToSpace()}
-                  className="h-14 px-8 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-display font-extrabold text-lg flex items-center gap-2.5 shadow-2xl border-2 border-amber-200"
+                  className="h-11 md:h-14 px-5 md:px-8 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-display font-extrabold text-sm md:text-lg flex items-center gap-2 shadow-2xl border-2 border-amber-200 whitespace-nowrap"
                 >
-                  <PlaneTakeoff className="w-6 h-6" />
+                  <PlaneTakeoff className="w-5 h-5 md:w-6 md:h-6" />
                   <span>إقلاع إلى الفضاء</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => engineRef.current?.toggleCameraMode()}
-                  className="h-14 px-4 rounded-xl ow-panel-strong hover:bg-slate-800 text-white font-display font-bold text-sm flex items-center gap-1.5 shadow-xl"
+                  className="h-11 md:h-14 px-3 md:px-4 rounded-xl ow-panel-strong hover:bg-slate-800 text-white font-display font-bold text-xs md:text-sm flex items-center gap-1.5 shadow-xl whitespace-nowrap"
                 >
-                  <Camera className="w-5 h-5 text-sky-300" />
+                  <Camera className="w-4 h-4 md:w-5 md:h-5 text-sky-300" />
                   <span>{hud.cameraMode === 'front' ? 'خلف' : 'وجه الطيار'}</span>
                 </button>
               </div>
-              <div className="text-xs text-slate-200 bg-[#081020]/85 border border-white/10 rounded-lg px-3 py-1">
-                {touchMode
-                  ? 'اضغط إقلاع أو ادفع العصا اليسرى للأمام'
-                  : 'اضغط W أو Space للإقلاع · الأسهم للتوجيه والميل · Space ارتفاع · C نزول · V لوجه الطيار'}
-              </div>
+              {!touchMode && (
+                <div className="text-xs text-slate-200 bg-[#081020]/85 border border-white/10 rounded-lg px-3 py-1">
+                  اضغط W أو Space للإقلاع · الأسهم للتوجيه والميل · Space ارتفاع · C نزول · V لوجه الطيار
+                </div>
+              )}
             </div>
           )}
 
@@ -843,6 +990,11 @@ export default function App() {
             </div>
           )}
         </>
+      )}
+
+      {/* Portrait-to-Landscape Orientation Prompt for phones */}
+      {isPortraitMobile && !rotateDismissed && (
+        <RotatePrompt onDismiss={() => setRotateDismissed(true)} />
       )}
 
       {/* Live Rooms Browser Modal accessible from Hangar AND In-Game */}

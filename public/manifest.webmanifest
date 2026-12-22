@@ -1,0 +1,12 @@
+{
+  "name": "أجنحة المدار",
+  "short_name": "أجنحة المدار",
+  "description": "لعبة طيران وقتال فضائي جماعية ثلاثية الأبعاد من المطار إلى المدار.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#060b14",
+  "theme_color": "#060b14",
+  "dir": "rtl",
+  "lang": "ar"
+}

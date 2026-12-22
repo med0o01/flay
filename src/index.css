@@ -63,13 +63,37 @@ body,
   border: 1px solid var(--ow-border);
 }
 
-@media (max-width: 640px) {
-  .ow-safe-bottom {
-    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+.ow-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.ow-safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+.ow-safe-left {
+  padding-left: max(0.65rem, env(safe-area-inset-left));
+}
+.ow-safe-right {
+  padding-right: max(0.65rem, env(safe-area-inset-right));
+}
+.ow-safe-x {
+  padding-left: max(0.65rem, env(safe-area-inset-left));
+  padding-right: max(0.65rem, env(safe-area-inset-right));
+}
+
+@keyframes ow-rotate-phone {
+  0%, 15% {
+    transform: rotate(0deg);
   }
-  .ow-safe-top {
-    padding-top: max(0.5rem, env(safe-area-inset-top));
+  50%, 80% {
+    transform: rotate(-90deg);
   }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-ow-rotate {
+  animation: ow-rotate-phone 2.2s ease-in-out infinite;
 }
 
 .ow-scroll::-webkit-scrollbar {
