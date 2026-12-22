@@ -475,23 +475,6 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.use((req, res, next) => {
-    const isEntryDocument =
-      req.path === '/' ||
-      req.path.endsWith('.html') ||
-      req.path.endsWith('.webmanifest');
-    const isVersionedAsset = /\/assets\/[^/]+-[A-Za-z0-9_-]+\.(?:js|css)$/.test(req.path);
-
-    if (isEntryDocument) {
-      res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.set('Pragma', 'no-cache');
-      res.set('Expires', '0');
-    } else if (isVersionedAsset) {
-      res.set('Cache-Control', 'public, max-age=31536000, immutable');
-    }
-    next();
-  });
-
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 

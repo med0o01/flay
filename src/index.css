@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Tahoma", "Arial", sans-serif;
-  --font-sans: "Tahoma", "Arial", system-ui, sans-serif;
-  --font-mono: ui-monospace, "Courier New", monospace;
+  --font-display: "Changa", "Tajawal", sans-serif;
+  --font-sans: "Tajawal", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 :root {
