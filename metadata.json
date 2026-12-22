@@ -1,0 +1,6 @@
+{
+  "name": "أجنحة المدار - Orbital Wings",
+  "description": "لعبة طيران وقتال فضائي جماعية ثلاثية الأبعاد تبدأ من المطار على الأرض وتصعد إلى الفضاء مع صواريخ وقدرات قتالية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

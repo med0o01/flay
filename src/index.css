@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Changa", "Tajawal", sans-serif;
+  --font-sans: "Tajawal", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --ow-bg: #060b14;
+  --ow-surface: rgba(10, 17, 30, 0.88);
+  --ow-surface-strong: rgba(8, 13, 24, 0.94);
+  --ow-border: rgba(148, 163, 184, 0.2);
+  --ow-accent: #f59e0b;
+  --ow-cyan: #38bdf8;
+  --ow-danger: #ef4444;
+  --ow-ok: #10b981;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ow-bg);
+  font-family: var(--font-sans);
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-hud-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.flight-cursor-hidden,
+.flight-cursor-hidden * {
+  cursor: none !important;
+}
+
+.touch-joystick-zone {
+  touch-action: none;
+}
+
+.ow-panel {
+  background: var(--ow-surface);
+  border: 1px solid var(--ow-border);
+}
+
+.ow-panel-strong {
+  background: var(--ow-surface-strong);
+  border: 1px solid var(--ow-border);
+}
+
+@media (max-width: 640px) {
+  .ow-safe-bottom {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+  .ow-safe-top {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+  }
+}
+
+.ow-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.ow-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}

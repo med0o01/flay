@@ -1,0 +1,859 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUp,
+  Camera,
+  Check,
+  Copy,
+  Crosshair,
+  DoorOpen,
+  Flame,
+  Gamepad2,
+  LogOut,
+  MousePointerClick,
+  PlaneTakeoff,
+  RotateCw,
+  Shield,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import {
+  PILOTS,
+  POWER_UPS,
+  getPilotById,
+  type PilotId,
+  type RoomSummary,
+} from '../shared/gameData';
+import { OrbitalWingsEngine, type HudSnapshot } from './game/engine';
+import { PilotHangarDock } from './components/PilotHangarDock';
+import { PowerUpIcon } from './components/PowerUpIcon';
+import { RoomsModal } from './components/RoomsModal';
+import { TouchControls } from './components/TouchControls';
+
+function getInitialRoom(): string {
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = params.get('room');
+  if (fromUrl) {
+    return fromUrl.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) || 'SKY1';
+  }
+  return 'SKY1';
+}
+
+function detectTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(pointer: coarse)').matches ||
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0
+  );
+}
+
+const INITIAL_HUD: HudSnapshot = {
+  connected: false,
+  roomId: 'SKY1',
+  roomTitle: 'غرفة SKY1',
+  playerId: null,
+  phase: 'hangar',
+  cameraMode: 'chase',
+  rearThreatCount: 0,
+  altitude: 0,
+  inSpace: false,
+  speedKmh: 0,
+  hp: 100,
+  maxHp: 100,
+  shieldRemaining: 0,
+  turboRemaining: 0,
+  boostEnergy: 100,
+  equippedItem: null,
+  aiming: false,
+  pointerLocked: false,
+  lockedTargetId: null,
+  lockedTargetName: null,
+  score: 0,
+  kills: 0,
+  deaths: 0,
+  onlineCount: 1,
+  leaderboard: [],
+  killFeed: [],
+  projectedTargets: [],
+  toast: null,
+  hitMarkerAlpha: 0,
+  damageFlashAlpha: 0,
+  firePulse: 0,
+  respawnTimer: 0,
+  killerInfo: null,
+  muted: false,
+  autoAssistActive: false,
+};
+
+export default function App() {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<OrbitalWingsEngine | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [selectedPilotId, setSelectedPilotId] = useState<PilotId>('pilot1');
+  const [playerName, setPlayerName] = useState<string>(PILOTS[0].callsign);
+  const [roomId, setRoomId] = useState<string>(getInitialRoom);
+  const [roomTitle, setRoomTitle] = useState<string>(`غرفة ${getInitialRoom()}`);
+  const [activeRooms, setActiveRooms] = useState<RoomSummary[]>([]);
+  const [showRoomsModal, setShowRoomsModal] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [touchMode, setTouchMode] = useState<boolean>(detectTouchDevice);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  const fetchRooms = useCallback(async () => {
+    const apiBase = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').trim().replace(/\/$/, '');
+    const isGitHubPages = /\.github\.io$/i.test(window.location.hostname);
+    if (isGitHubPages && !apiBase) return;
+    try {
+      const res = await fetch(apiBase ? `${apiBase}/api/rooms` : './api/rooms');
+      if (!res.ok) return;
+      const data = (await res.json()) as { rooms?: RoomSummary[] };
+      if (Array.isArray(data.rooms)) {
+        setActiveRooms(data.rooms);
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, []);
+
+  // Mount Three.js engine once inside isolated ref div
+  useEffect(() => {
+    const el = mountRef.current;
+    if (!el) return;
+    const engine = new OrbitalWingsEngine(el, (snap) => {
+      setHud(snap);
+    });
+    engineRef.current = engine;
+    const initialRoom = getInitialRoom();
+    engine.connectRoom(initialRoom, 'pilot1', PILOTS[0].callsign, `غرفة ${initialRoom}`);
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  // Poll live rooms regularly so players can meet across devices effortlessly
+  useEffect(() => {
+    void fetchRooms();
+    const timer = window.setInterval(() => void fetchRooms(), 4000);
+    return () => window.clearInterval(timer);
+  }, [fetchRooms]);
+
+  const handleSelectPilot = (id: PilotId) => {
+    setSelectedPilotId(id);
+    const pilot = getPilotById(id);
+    const isDefaultCallsign = PILOTS.some((p) => p.callsign === playerName.trim()) || !playerName.trim();
+    const nextName = isDefaultCallsign ? pilot.callsign : playerName;
+    if (isDefaultCallsign) setPlayerName(pilot.callsign);
+    engineRef.current?.setPilot(id, nextName);
+  };
+
+  const handleNameChange = (name: string) => {
+    setPlayerName(name);
+    engineRef.current?.setPlayerName(name);
+  };
+
+  const handleRoomChange = (nextId: string, nextTitle?: string) => {
+    const clean = nextId.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) || 'SKY1';
+    setRoomId(clean);
+    const title = nextTitle?.trim() || `غرفة ${clean}`;
+    setRoomTitle(title);
+    engineRef.current?.connectRoom(clean, selectedPilotId, playerName, title);
+    void fetchRooms();
+  };
+
+  const handleEnterAirport = () => {
+    const cleanRoom = roomId.trim() || 'SKY1';
+    setRoomId(cleanRoom);
+    engineRef.current?.enterAirport(selectedPilotId, playerName, cleanRoom, roomTitle);
+  };
+
+  const handleExitGame = () => {
+    setShowLeaderboard(false);
+    setShowRoomsModal(false);
+    engineRef.current?.returnToHangar();
+    void fetchRooms();
+  };
+
+  const handleCopyInvite = async () => {
+    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(hud.roomId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      window.setTimeout(() => setCopiedInvite(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const isPlaying = hud.phase === 'flight' || hud.phase === 'runway';
+  const hideCursor = hud.phase === 'flight' && hud.pointerLocked && !touchMode;
+  const itemMeta = hud.equippedItem ? POWER_UPS[hud.equippedItem] : null;
+  const myPilot = getPilotById(selectedPilotId);
+
+  return (
+    <div
+      className={`relative w-screen h-screen overflow-hidden bg-[#060b14] ${
+        hideCursor ? 'flight-cursor-hidden' : ''
+      }`}
+    >
+      {/* Isolated WebGL Viewport Canvas */}
+      <div
+        ref={mountRef}
+        className="absolute inset-0 w-full h-full z-0"
+        onClick={() => {
+          if (hud.phase === 'flight' && !touchMode && !hud.pointerLocked) {
+            engineRef.current?.requestPointerLock();
+          }
+        }}
+      />
+
+      {/* Edge damage flash overlay */}
+      {hud.damageFlashAlpha > 0.02 && (
+        <div
+          className="pointer-events-none fixed inset-0 z-10 border-[12px] border-red-500/80"
+          style={{ opacity: hud.damageFlashAlpha }}
+        />
+      )}
+
+      {/* Stage 1: Hangar Pilot Selection Dock */}
+      {hud.phase === 'hangar' && (
+        <PilotHangarDock
+          selectedPilotId={selectedPilotId}
+          playerName={playerName}
+          roomId={roomId}
+          onlineCount={hud.onlineCount}
+          activeRooms={activeRooms}
+          onSelectPilot={handleSelectPilot}
+          onNameChange={handleNameChange}
+          onRoomChange={handleRoomChange}
+          onOpenRooms={() => {
+            void fetchRooms();
+            setShowRoomsModal(true);
+          }}
+          onEnterAirport={handleEnterAirport}
+        />
+      )}
+
+      {/* Stage 2 & 3: Active Airport / Space Combat HUD */}
+      {(isPlaying || hud.phase === 'destroyed') && (
+        <>
+          {/* Compact Top Status & Action Bar */}
+          <header className="pointer-events-none fixed top-0 inset-x-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 ow-safe-top">
+            <div className="pointer-events-auto flex items-center gap-2 ow-panel rounded-lg px-2.5 py-1.5 text-xs">
+              <img
+                src={myPilot.portraitUrl}
+                alt={playerName}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-full object-cover object-top bg-slate-800 border border-amber-400/80"
+              />
+              <div className="leading-tight">
+                <div className="font-display font-bold text-white text-xs max-w-[100px] truncate">
+                  {playerName}
+                </div>
+                <div className="font-hud-mono text-[11px] text-amber-300">
+                  {hud.score} ن · {hud.kills} إسقاط
+                </div>
+              </div>
+            </div>
+
+            {/* Flight Telemetry Strip */}
+            <div className="ow-panel rounded-lg px-3 py-1.5 flex items-center gap-2 sm:gap-3 text-[11px] sm:text-xs">
+              <span className={hud.inSpace ? 'text-sky-300 font-bold' : 'text-amber-300 font-bold'}>
+                {hud.inSpace ? 'الفضاء الخارجي' : 'غلاف الأرض'}
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="font-hud-mono text-white">{hud.altitude} م</span>
+              <span className="hidden md:inline text-slate-600">·</span>
+              <span className="hidden md:inline font-hud-mono text-sky-200">{hud.speedKmh} كم/س</span>
+            </div>
+
+            {/* Every Action Has a Clear Button */}
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.exitPointerLock();
+                  void fetchRooms();
+                  setShowRoomsModal(true);
+                }}
+                className="ow-panel hover:bg-slate-800 h-9 px-2.5 rounded-lg flex items-center gap-1 text-xs text-slate-100"
+                title="تصفح الغرف"
+              >
+                <DoorOpen className="w-3.5 h-3.5 text-amber-300" />
+                <span className="hidden lg:inline font-hud-mono">{hud.roomId}</span>
+                <span className="text-slate-300 font-hud-mono">({hud.onlineCount})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                title="نسخ رابط الغرفة"
+                className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-slate-200"
+                aria-label="نسخ الدعوة"
+              >
+                {copiedInvite ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-sky-300" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowLeaderboard((v) => !v)}
+                className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-amber-300"
+                aria-label="الترتيب"
+                title="ترتيب الطيارين"
+              >
+                <Trophy className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTouchMode((v) => !v)}
+                className={`ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center ${
+                  touchMode ? 'text-sky-300' : 'text-slate-300'
+                }`}
+                aria-label="تبديل أزرار اللمس"
+                title="تبديل تحكم الجوال / الكمبيوتر"
+              >
+                <Gamepad2 className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleMute()}
+                className="ow-panel hover:bg-slate-800 h-9 w-9 rounded-lg flex items-center justify-center text-slate-200"
+                aria-label="الصوت"
+                title="كتم / تشغيل الصوت"
+              >
+                {hud.muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+
+              {/* Prominent EXIT GAME button */}
+              <button
+                type="button"
+                onClick={handleExitGame}
+                className="h-9 px-2.5 sm:px-3 rounded-lg bg-red-600/90 hover:bg-red-500 text-white font-display font-bold text-xs flex items-center gap-1 shadow"
+                aria-label="خروج من الجيم"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">خروج</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Rear Threat Alert Button — instant flip to Front Hero Camera to see pursuer & pilot's face! */}
+          {hud.phase === 'flight' && hud.rearThreatCount > 0 && hud.cameraMode === 'chase' && (
+            <div className="fixed top-16 left-1/2 -translate-x-1/2 z-25">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleCameraMode()}
+                className="px-3.5 py-1.5 rounded-lg bg-red-600/95 border border-red-200 text-white font-display font-bold text-xs flex items-center gap-1.5 shadow-xl"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-300" />
+                <span>تحذير: {hud.rearThreatCount} طائرة خلفك — اضغط لرؤية الخلف (V)</span>
+              </button>
+            </div>
+          )}
+
+          {/* Front View Indicator Banner */}
+          {hud.phase === 'flight' && hud.cameraMode === 'front' && (
+            <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20">
+              <div className="px-3.5 py-1 rounded-lg bg-sky-500/90 text-slate-950 font-display font-bold text-xs border border-white/70 shadow-lg">
+                منظور أمامي: وجه الطيار ومن خلفك (اضغط V للعودة)
+              </div>
+            </div>
+          )}
+
+          {/* Compact Leaderboard popover */}
+          {showLeaderboard && (
+            <div className="fixed top-14 left-3 sm:left-5 z-30 w-64 ow-panel-strong rounded-xl p-3 shadow-2xl">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-display font-bold text-sm text-white">ترتيب الطيارين</span>
+                <span className="font-hud-mono text-[11px] text-amber-300">{hud.roomId}</span>
+              </div>
+              <div className="space-y-1.5">
+                {hud.leaderboard.map((row, idx) => {
+                  const p = getPilotById(row.pilotId);
+                  return (
+                    <div
+                      key={row.id}
+                      className={`flex items-center gap-2 rounded-lg px-2 py-1 text-xs ${
+                        row.isSelf ? 'bg-amber-500/20 border border-amber-400/50' : 'bg-slate-900/70'
+                      }`}
+                    >
+                      <span className="font-hud-mono w-4 text-slate-400">{idx + 1}</span>
+                      <img
+                        src={p.portraitUrl}
+                        alt={row.name}
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 rounded-full object-cover object-top bg-slate-800"
+                      />
+                      <span className="flex-1 truncate text-white">{row.name}</span>
+                      <span className="font-hud-mono text-amber-300">{row.score}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Compact Kill Feed */}
+          {hud.killFeed.length > 0 && hud.phase === 'flight' && (
+            <div className="pointer-events-none fixed top-14 right-3 sm:right-5 z-10 flex flex-col gap-1 items-end max-w-[220px]">
+              {hud.killFeed.slice(0, 3).map((kf) => (
+                <div
+                  key={kf.id}
+                  className="bg-[#081020]/75 border border-white/10 rounded px-2 py-0.5 text-[11px] text-slate-200 truncate max-w-full"
+                >
+                  <span className="text-amber-300 font-bold">{kf.killerName}</span>
+                  <span className="mx-1 text-slate-400">←</span>
+                  <span className={kf.isDroneVictim ? 'text-slate-300' : 'text-red-300'}>{kf.victimName}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Dynamic Center Event Toast */}
+          {hud.toast && hud.rearThreatCount === 0 && (
+            <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-20">
+              <div
+                className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-display font-bold border shadow-lg whitespace-nowrap ${
+                  hud.toast.tone === 'power'
+                    ? 'bg-amber-500/95 text-slate-950 border-amber-200'
+                    : hud.toast.tone === 'warn'
+                    ? 'bg-red-600/90 text-white border-red-300'
+                    : 'bg-[#091224]/90 text-white border-sky-400/50'
+                }`}
+              >
+                {hud.toast.text}
+              </div>
+            </div>
+          )}
+
+          {/* Projected 3D Target Brackets & Real Pilot Avatars */}
+          {hud.phase === 'flight' && (
+            <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+              {hud.projectedTargets.map((t) => {
+                const pilot = t.pilotId ? getPilotById(t.pilotId) : null;
+                return (
+                  <div
+                    key={t.id}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+                    style={{ left: `${t.x}px`, top: `${t.y}px` }}
+                  >
+                    <div
+                      className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 transition-transform ${
+                        t.isLocked
+                          ? 'border-red-500 scale-125'
+                          : t.isDrone
+                          ? 'border-amber-400/80'
+                          : 'border-sky-400/90'
+                      }`}
+                    />
+                    <div className="mt-1 flex items-center gap-1 bg-[#060d1b]/90 px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap">
+                      {pilot && (
+                        <img
+                          src={pilot.portraitUrl}
+                          alt={t.name}
+                          referrerPolicy="no-referrer"
+                          className="w-4 h-4 rounded-full object-cover object-top"
+                        />
+                      )}
+                      <span className={t.isLocked ? 'text-red-300 font-bold' : 'text-white'}>{t.name}</span>
+                      <span className="font-hud-mono text-slate-400">{t.dist}م</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Upgraded Crisp Circular Aiming Reticle + Recoil Pulse + Hit Marker */}
+          {hud.phase === 'flight' && hud.cameraMode === 'chase' && (
+            <div className="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-15 flex flex-col items-center">
+              <div
+                className="relative w-16 h-16 flex items-center justify-center transition-transform duration-75"
+                style={{
+                  transform: `scale(${(hud.aiming ? 1.1 : 1) + hud.firePulse * 0.24})`,
+                }}
+              >
+                <svg viewBox="0 0 64 64" className="w-full h-full">
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r={hud.aiming ? '24' : '20'}
+                    fill="none"
+                    stroke={
+                      hud.lockedTargetId
+                        ? '#ef4444'
+                        : hud.firePulse > 0.35
+                        ? '#e0f2fe'
+                        : hud.aiming
+                        ? '#fbbf24'
+                        : '#38bdf8'
+                    }
+                    strokeWidth={hud.aiming ? '2.5' : hud.firePulse > 0.25 ? '2.4' : '1.6'}
+                    strokeDasharray="16 8"
+                    opacity={hud.aiming || hud.firePulse > 0.2 ? '0.98' : '0.75'}
+                  />
+                  <line
+                    x1="32"
+                    y1={6 - hud.firePulse * 4}
+                    x2="32"
+                    y2={15 - hud.firePulse * 3}
+                    stroke={hud.firePulse > 0.3 ? '#7dd3fc' : '#ffffff'}
+                    strokeWidth={hud.firePulse > 0.3 ? '2.4' : '1.8'}
+                  />
+                  <line
+                    x1="32"
+                    y1={49 + hud.firePulse * 3}
+                    x2="32"
+                    y2={58 + hud.firePulse * 4}
+                    stroke={hud.firePulse > 0.3 ? '#7dd3fc' : '#ffffff'}
+                    strokeWidth={hud.firePulse > 0.3 ? '2.4' : '1.8'}
+                  />
+                  <line
+                    x1={6 - hud.firePulse * 4}
+                    y1="32"
+                    x2={15 - hud.firePulse * 3}
+                    y2="32"
+                    stroke={hud.firePulse > 0.3 ? '#7dd3fc' : '#ffffff'}
+                    strokeWidth={hud.firePulse > 0.3 ? '2.4' : '1.8'}
+                  />
+                  <line
+                    x1={49 + hud.firePulse * 3}
+                    y1="32"
+                    x2={58 + hud.firePulse * 4}
+                    y2="32"
+                    stroke={hud.firePulse > 0.3 ? '#7dd3fc' : '#ffffff'}
+                    strokeWidth={hud.firePulse > 0.3 ? '2.4' : '1.8'}
+                  />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r={hud.firePulse > 0.25 ? '3.3' : '2.4'}
+                    fill={hud.lockedTargetId ? '#ef4444' : hud.firePulse > 0.3 ? '#bae6fd' : '#ffffff'}
+                  />
+                </svg>
+                {hud.hitMarkerAlpha > 0.05 && (
+                  <div
+                    className="absolute inset-0 flex items-center justify-center text-white font-bold text-xl"
+                    style={{ opacity: hud.hitMarkerAlpha }}
+                  >
+                    ✕
+                  </div>
+                )}
+              </div>
+              {hud.lockedTargetName && (
+                <div className="mt-1 bg-red-600/95 text-white text-[11px] font-display font-bold px-2.5 py-0.5 rounded">
+                  قفل: {hud.lockedTargetName}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Airport Runway Takeoff Prompt + Camera Preview Button */}
+          {hud.phase === 'runway' && (
+            <div className="fixed bottom-12 sm:bottom-14 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.triggerLaunchToSpace()}
+                  className="h-14 px-8 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-display font-extrabold text-lg flex items-center gap-2.5 shadow-2xl border-2 border-amber-200"
+                >
+                  <PlaneTakeoff className="w-6 h-6" />
+                  <span>إقلاع إلى الفضاء</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleCameraMode()}
+                  className="h-14 px-4 rounded-xl ow-panel-strong hover:bg-slate-800 text-white font-display font-bold text-sm flex items-center gap-1.5 shadow-xl"
+                >
+                  <Camera className="w-5 h-5 text-sky-300" />
+                  <span>{hud.cameraMode === 'front' ? 'خلف' : 'وجه الطيار'}</span>
+                </button>
+              </div>
+              <div className="text-xs text-slate-200 bg-[#081020]/85 border border-white/10 rounded-lg px-3 py-1">
+                {touchMode
+                  ? 'اضغط إقلاع أو ادفع العصا اليسرى للأمام'
+                  : 'اضغط W أو Space للإقلاع · الأسهم للتوجيه والميل · Space ارتفاع · C نزول · V لوجه الطيار'}
+              </div>
+            </div>
+          )}
+
+          {/* Desktop Bottom Flight HUD — dedicated button for EVERY action! */}
+          {hud.phase === 'flight' && !touchMode && (
+            <div className="fixed bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 ow-panel rounded-xl px-3.5 py-2 shadow-xl max-w-[96vw]">
+              {/* Hull & Boost bars */}
+              <div className="flex items-center gap-3 pl-2 border-l border-slate-700/80">
+                <div className="w-24">
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300 flex items-center gap-0.5">
+                      <Shield className="w-3 h-3 text-emerald-400" />
+                      الهيكل
+                    </span>
+                    <span className="font-hud-mono text-white">{hud.hp}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        hud.hp > 45 ? 'bg-emerald-400' : hud.hp > 20 ? 'bg-amber-400' : 'bg-red-500'
+                      }`}
+                      style={{ width: `${Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="w-20">
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300 flex items-center gap-0.5">
+                      <Zap className="w-3 h-3 text-amber-400" />
+                      تيربو
+                    </span>
+                    <span className="font-hud-mono text-amber-300">{hud.boostEnergy}%</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-amber-400 transition-all" style={{ width: `${hud.boostEnergy}%` }} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons Row */}
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleCameraMode()}
+                className={`h-10 px-3 rounded-lg border text-xs font-display font-bold flex items-center gap-1.5 whitespace-nowrap ${
+                  hud.cameraMode === 'front'
+                    ? 'bg-sky-500 text-slate-950 border-white'
+                    : 'bg-slate-800/90 text-white border-slate-600 hover:bg-slate-700'
+                }`}
+              >
+                <Camera className="w-4 h-4" />
+                <span>{hud.cameraMode === 'front' ? 'منظور خلفي' : 'أمام (الطيار)'}</span>
+                <span className="font-hud-mono text-[10px] opacity-75">V</span>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={() => engineRef.current?.setTouchFire(true)}
+                onPointerUp={() => engineRef.current?.setTouchFire(false)}
+                onPointerLeave={() => engineRef.current?.setTouchFire(false)}
+                className="h-10 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-display font-bold flex items-center gap-1 whitespace-nowrap"
+              >
+                <Flame className="w-4 h-4" />
+                <span>إطلاق</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.setTouchAim(!hud.aiming)}
+                className={`h-10 px-3 rounded-lg border text-xs font-display font-bold flex items-center gap-1 whitespace-nowrap ${
+                  hud.aiming
+                    ? 'bg-amber-400 text-slate-950 border-white'
+                    : 'bg-slate-800/90 text-sky-300 border-slate-600 hover:bg-slate-700'
+                }`}
+              >
+                <Crosshair className="w-4 h-4" />
+                <span>تصويب</span>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={() => engineRef.current?.setTouchBoost(true)}
+                onPointerUp={() => engineRef.current?.setTouchBoost(false)}
+                onPointerLeave={() => engineRef.current?.setTouchBoost(false)}
+                className="h-10 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-display font-bold flex items-center gap-1 whitespace-nowrap"
+              >
+                <Zap className="w-4 h-4" />
+                <span>تيربو</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.triggerItem()}
+                disabled={!itemMeta}
+                className={`h-10 px-3 rounded-lg border flex items-center gap-1.5 text-xs font-display font-bold whitespace-nowrap ${
+                  itemMeta
+                    ? 'text-white border-white/70 hover:brightness-110'
+                    : 'bg-slate-900/70 text-slate-500 border-slate-700/70'
+                }`}
+                style={itemMeta ? { backgroundColor: itemMeta.color } : undefined}
+              >
+                {itemMeta ? (
+                  <>
+                    <PowerUpIcon type={itemMeta.id} className="w-4 h-4" />
+                    <span>{itemMeta.label}</span>
+                    <span className="font-hud-mono text-[10px] bg-black/35 px-1 rounded">E</span>
+                  </>
+                ) : (
+                  <span>صندوق ؟</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={() => engineRef.current?.setTouchClimb(true)}
+                onPointerUp={() => engineRef.current?.setTouchClimb(false)}
+                onPointerLeave={() => engineRef.current?.setTouchClimb(false)}
+                className="h-10 px-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-sky-400/50 text-sky-200 text-xs font-display font-bold flex items-center gap-1 whitespace-nowrap"
+                title="ارتفاع بمستوى الطيران (مسطرة / Space)"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+                <span>ارتفاع</span>
+                <span className="font-hud-mono text-[10px] opacity-75">Space</span>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={() => engineRef.current?.setTouchDescend(true)}
+                onPointerUp={() => engineRef.current?.setTouchDescend(false)}
+                onPointerLeave={() => engineRef.current?.setTouchDescend(false)}
+                className="h-10 px-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-display font-bold flex items-center gap-1 whitespace-nowrap"
+                title="نزول بمستوى الطيران (C)"
+              >
+                <ArrowUp className="w-3.5 h-3.5 rotate-180" />
+                <span>نزول</span>
+                <span className="font-hud-mono text-[10px] opacity-75">C</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.levelOut()}
+                className="h-10 px-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs flex items-center gap-1"
+                title="تعديل توازن الطائرة (R)"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">توازن</span>
+              </button>
+
+              {!hud.inSpace && (
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.triggerLaunchToSpace()}
+                  className="h-10 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-display font-bold text-xs flex items-center gap-1 whitespace-nowrap"
+                >
+                  <ArrowUp className="w-4 h-4" />
+                  <span>للفضاء</span>
+                </button>
+              )}
+
+              {!hud.pointerLocked && (
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.requestPointerLock()}
+                  className="hidden xl:flex h-10 px-2.5 rounded-lg bg-slate-800/90 border border-amber-400/50 text-amber-300 hover:bg-slate-700 items-center gap-1 text-[11px] whitespace-nowrap"
+                >
+                  <MousePointerClick className="w-3.5 h-3.5" />
+                  <span>إخفاء المؤشر</span>
+                </button>
+              )}
+              <div className="hidden lg:flex w-full justify-center gap-3 pt-1 text-[10px] text-slate-300/90 border-t border-white/10">
+                <span><strong className="text-sky-300 font-hud-mono">↑ ↓ ← →</strong> توجيه وميل سلس</span>
+                <span><strong className="text-sky-300 font-hud-mono">W / S</strong> سرعة / إبطاء</span>
+                <span><strong className="text-sky-300 font-hud-mono">Space / C</strong> ارتفاع / نزول مستوي</span>
+                <span><strong className="text-sky-300 font-hud-mono">F / يسار</strong> إطلاق</span>
+                <span><strong className="text-sky-300 font-hud-mono">يمين / Q</strong> تصويب</span>
+                <span><strong className="text-sky-300 font-hud-mono">R</strong> توازن</span>
+              </div>
+            </div>
+          )}
+
+          {/* Active shield / turbo badges */}
+          {hud.phase === 'flight' && (hud.shieldRemaining > 0 || hud.turboRemaining > 0) && (
+            <div className="pointer-events-none fixed top-28 left-1/2 -translate-x-1/2 z-15 flex items-center gap-3 text-xs font-hud-mono">
+              {hud.shieldRemaining > 0 && (
+                <span className="bg-sky-500/90 text-slate-950 font-bold px-2.5 py-0.5 rounded">
+                  درع {hud.shieldRemaining}ث
+                </span>
+              )}
+              {hud.turboRemaining > 0 && (
+                <span className="bg-amber-400/95 text-slate-950 font-bold px-2.5 py-0.5 rounded">
+                  تيربو {hud.turboRemaining}ث
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Mobile & Tablet Touch Controls */}
+          {isPlaying && touchMode && (
+            <TouchControls
+              equippedItem={hud.equippedItem}
+              aiming={hud.aiming}
+              inSpace={hud.inSpace}
+              cameraMode={hud.cameraMode}
+              phase={hud.phase === 'runway' ? 'runway' : 'flight'}
+              onStick={(x, y) => engineRef.current?.setTouchStick(x, y)}
+              onLookDelta={(dx, dy) => engineRef.current?.applyTouchLookDelta(dx, dy)}
+              onFire={(active) => engineRef.current?.setTouchFire(active)}
+              onAim={(active) => engineRef.current?.setTouchAim(active)}
+              onBoost={(active) => engineRef.current?.setTouchBoost(active)}
+              onClimb={(active) => engineRef.current?.setTouchClimb(active)}
+              onDescend={(active) => engineRef.current?.setTouchDescend(active)}
+              onUseItem={() => engineRef.current?.triggerItem()}
+              onLaunchSpace={() => engineRef.current?.triggerLaunchToSpace()}
+              onToggleCamera={() => engineRef.current?.toggleCameraMode()}
+              onLevelOut={() => engineRef.current?.levelOut()}
+            />
+          )}
+
+          {/* Destroyed / Respawn Overlay */}
+          {hud.phase === 'destroyed' && (
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4">
+              <div className="ow-panel-strong rounded-xl p-6 max-w-sm w-full text-center shadow-2xl">
+                {hud.killerInfo?.pilotId && (
+                  <img
+                    src={getPilotById(hud.killerInfo.pilotId).portraitUrl}
+                    alt={hud.killerInfo.name}
+                    referrerPolicy="no-referrer"
+                    className="w-20 h-20 rounded-full object-cover object-top mx-auto mb-3 border-2 border-red-500 bg-slate-800"
+                  />
+                )}
+                <h2 className="font-display text-2xl font-extrabold text-red-400 mb-1">
+                  أُسقطت طائرتك
+                </h2>
+                {hud.killerInfo && (
+                  <p className="text-sm text-slate-300 mb-4">
+                    بواسطة <span className="text-white font-bold">{hud.killerInfo.name}</span>
+                  </p>
+                )}
+                <div className="font-hud-mono text-amber-300 text-lg mb-4">
+                  العودة خلال {Math.max(1, hud.respawnTimer)} ثانية
+                </div>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.respawnNow()}
+                    className="w-full h-11 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold"
+                  >
+                    عودة فورية إلى الفضاء
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExitGame}
+                    className="w-full h-10 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-display font-bold text-sm"
+                  >
+                    الخروج إلى قائمة الطيارين والغرف
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Live Rooms Browser Modal accessible from Hangar AND In-Game */}
+      <RoomsModal
+        open={showRoomsModal}
+        currentRoomId={hud.roomId}
+        rooms={activeRooms}
+        onClose={() => setShowRoomsModal(false)}
+        onJoinRoom={(id, title) => handleRoomChange(id, title)}
+        onRefresh={() => void fetchRooms()}
+      />
+    </div>
+  );
+}
