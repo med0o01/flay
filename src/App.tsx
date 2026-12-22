@@ -11,7 +11,9 @@ import {
   Gamepad2,
   LogOut,
   Menu,
+  Maximize2,
   MousePointerClick,
+  Minimize2,
   PlaneTakeoff,
   RotateCw,
   Shield,
@@ -51,6 +53,52 @@ function detectTouchDevice(): boolean {
     'ontouchstart' in window ||
     navigator.maxTouchPoints > 0
   );
+}
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void>;
+};
+
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void>;
+};
+
+async function enterGameFullscreen(): Promise<boolean> {
+  try {
+    const fullDocument = document as FullscreenDocument;
+    if (fullDocument.fullscreenElement || fullDocument.webkitFullscreenElement) return true;
+
+    const root = document.documentElement as FullscreenElement;
+    if (root.requestFullscreen) {
+      await root.requestFullscreen();
+    } else if (root.webkitRequestFullscreen) {
+      await root.webkitRequestFullscreen();
+    } else {
+      return false;
+    }
+
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (mode: 'landscape') => Promise<void>;
+    };
+    await orientation?.lock?.('landscape');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function exitGameFullscreen(): Promise<void> {
+  const fullDocument = document as FullscreenDocument;
+  try {
+    if (fullDocument.fullscreenElement) {
+      await document.exitFullscreen();
+    } else if (fullDocument.webkitFullscreenElement && fullDocument.webkitExitFullscreen) {
+      await fullDocument.webkitExitFullscreen();
+    }
+  } catch {
+    // The browser may ignore the fullscreen exit request.
+  }
 }
 
 function detectPortraitMobile(): boolean {
@@ -113,6 +161,7 @@ export default function App() {
   const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(detectPortraitMobile);
   const [rotateDismissed, setRotateDismissed] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const fetchRooms = useCallback(async () => {
     const apiBase = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').trim().replace(/\/$/, '');
@@ -170,6 +219,29 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const updateFullscreen = () => {
+      const fullDocument = document as FullscreenDocument;
+      setIsFullscreen(Boolean(fullDocument.fullscreenElement || fullDocument.webkitFullscreenElement));
+    };
+    updateFullscreen();
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    document.addEventListener('webkitfullscreenchange', updateFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', updateFullscreen);
+      document.removeEventListener('webkitfullscreenchange', updateFullscreen);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const fullDocument = document as FullscreenDocument;
+    if (fullDocument.fullscreenElement || fullDocument.webkitFullscreenElement) {
+      await exitGameFullscreen();
+    } else {
+      await enterGameFullscreen();
+    }
+  }, []);
+
   const handleSelectPilot = (id: PilotId) => {
     setSelectedPilotId(id);
     const pilot = getPilotById(id);
@@ -225,7 +297,7 @@ export default function App() {
 
   return (
     <div
-      className={`relative w-screen h-screen overflow-hidden bg-[#060b14] ${
+      className={`game-shell relative w-screen h-screen overflow-hidden bg-[#060b14] ${
         hideCursor ? 'flight-cursor-hidden' : ''
       }`}
     >
@@ -264,6 +336,8 @@ export default function App() {
             setShowRoomsModal(true);
           }}
           onEnterAirport={handleEnterAirport}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={() => void handleToggleFullscreen()}
         />
       )}
 
@@ -387,15 +461,26 @@ export default function App() {
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowMobileMenu((v) => !v)}
-                  className="ow-panel hover:bg-slate-800 h-8 w-8 sm:h-9 sm:w-9 rounded-lg flex items-center justify-center text-slate-100"
-                  aria-label="القائمة"
-                  title="القائمة"
-                >
-                  {showMobileMenu ? <X className="w-4 h-4 text-amber-300" /> : <Menu className="w-4 h-4" />}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleFullscreen()}
+                    className="ow-panel hover:bg-slate-800 h-8 w-8 sm:h-9 sm:w-9 rounded-lg flex items-center justify-center text-sky-300"
+                    aria-label={isFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+                    title={isFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+                  >
+                    {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowMobileMenu((v) => !v)}
+                    className="ow-panel hover:bg-slate-800 h-8 w-8 sm:h-9 sm:w-9 rounded-lg flex items-center justify-center text-slate-100"
+                    aria-label="القائمة"
+                    title="القائمة"
+                  >
+                    {showMobileMenu ? <X className="w-4 h-4 text-amber-300" /> : <Menu className="w-4 h-4" />}
+                  </button>
+                </>
               )}
 
               {/* Prominent EXIT GAME button */}
@@ -412,6 +497,22 @@ export default function App() {
               {/* Compact Mobile/Tablet Menu Popover */}
               {touchMode && showMobileMenu && (
                 <div className="absolute left-0 top-10 w-48 ow-panel-strong rounded-xl p-1.5 shadow-2xl flex flex-col gap-1 z-30">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleToggleFullscreen();
+                      setShowMobileMenu(false);
+                    }}
+                    className="h-9 px-2.5 rounded-lg hover:bg-slate-800 text-sky-300 text-xs font-display font-bold flex items-center gap-2 text-right"
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4 shrink-0" />
+                    )}
+                    <span className="flex-1 truncate">{isFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {

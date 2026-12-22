@@ -108,7 +108,7 @@ export function TouchControls({
             type="button"
             onClick={onToggleCamera}
             aria-label="تبديل الكاميرا"
-            className={`touch-joystick-zone w-9 h-9 rounded-full border flex items-center justify-center shadow-md active:scale-90 transition ${
+            className={`touch-utility touch-joystick-zone w-9 h-9 rounded-full border flex items-center justify-center shadow-md active:scale-90 transition ${
               cameraMode === 'front'
                 ? 'bg-sky-400 text-slate-950 border-white'
                 : 'bg-[#081224]/70 text-white border-white/25 backdrop-blur-xs'
@@ -121,7 +121,7 @@ export function TouchControls({
             type="button"
             onClick={onLevelOut}
             aria-label="توازن الطائرة"
-            className="touch-joystick-zone w-9 h-9 rounded-full bg-[#081224]/70 text-slate-200 border border-white/25 backdrop-blur-xs flex items-center justify-center shadow-md active:scale-90 transition"
+            className="touch-utility touch-joystick-zone w-9 h-9 rounded-full bg-[#081224]/70 text-slate-200 border border-white/25 backdrop-blur-xs flex items-center justify-center shadow-md active:scale-90 transition"
           >
             <RotateCw className="w-4 h-4" />
           </button>
@@ -132,7 +132,7 @@ export function TouchControls({
       <div className="pointer-events-auto fixed bottom-3 md:bottom-5 ow-safe-left ow-safe-bottom flex items-end gap-2">
         <div
           ref={stickRef}
-          className="touch-joystick-zone relative w-[92px] h-[92px] md:w-28 md:h-28 rounded-full border border-white/25 bg-[#07101f]/55 backdrop-blur-xs flex items-center justify-center shadow-lg"
+          className="touch-stick touch-joystick-zone relative w-[92px] h-[92px] md:w-28 md:h-28 rounded-full border border-white/25 bg-[#07101f]/55 backdrop-blur-xs flex items-center justify-center shadow-lg"
           onPointerDown={(e) => {
             stickPointerId.current = e.pointerId;
             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -147,9 +147,9 @@ export function TouchControls({
           }}
           onPointerCancel={resetStick}
         >
-          <div className="w-[62px] h-[62px] md:w-20 md:h-20 rounded-full border border-white/10" />
+          <div className="touch-stick-ring w-[62px] h-[62px] md:w-20 md:h-20 rounded-full border border-white/10" />
           <div
-            className="absolute w-10 h-10 md:w-12 md:h-12 rounded-full bg-amber-400/90 border-2 border-white/80 shadow-md"
+            className="touch-stick-knob absolute w-10 h-10 md:w-12 md:h-12 rounded-full bg-amber-400/90 border-2 border-white/80 shadow-md"
             style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
           />
         </div>
@@ -165,7 +165,7 @@ export function TouchControls({
             onPointerUp={() => onClimb(false)}
             onPointerCancel={() => onClimb(false)}
             aria-label="ارتفاع"
-            className="touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-sky-400/55 text-sky-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
+            className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-sky-400/55 text-sky-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
           >
             <ArrowUp className="w-4 h-4" />
           </button>
@@ -179,7 +179,7 @@ export function TouchControls({
             onPointerUp={() => onDescend(false)}
             onPointerCancel={() => onDescend(false)}
             aria-label="نزول"
-            className="touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-white/25 text-slate-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
+            className="touch-altitude touch-joystick-zone w-9 h-9 md:w-10 md:h-10 rounded-full bg-[#081224]/70 border border-white/25 text-slate-200 flex items-center justify-center shadow-md active:scale-90 backdrop-blur-xs"
           >
             <ArrowDown className="w-4 h-4" />
           </button>
@@ -210,7 +210,7 @@ export function TouchControls({
               onPointerUp={() => onBoost(false)}
               onPointerCancel={() => onBoost(false)}
               aria-label="تيربو"
-              className="touch-joystick-zone w-11 h-11 md:w-12 md:h-12 rounded-full bg-amber-500/90 text-slate-950 border border-amber-200/80 flex items-center justify-center shadow-lg active:scale-90"
+              className="touch-combat touch-joystick-zone w-11 h-11 md:w-12 md:h-12 rounded-full bg-amber-500/90 text-slate-950 border border-amber-200/80 flex items-center justify-center shadow-lg active:scale-90"
             >
               <Zap className="w-5 h-5" />
             </button>
@@ -219,7 +219,7 @@ export function TouchControls({
               type="button"
               onClick={() => onAim(!aiming)}
               aria-label="تصويب"
-              className={`touch-joystick-zone w-11 h-11 md:w-12 md:h-12 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 backdrop-blur-xs ${
+              className={`touch-combat touch-joystick-zone w-11 h-11 md:w-12 md:h-12 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 backdrop-blur-xs ${
                 aiming
                   ? 'bg-amber-400 text-slate-950 border-white'
                   : 'bg-[#0a1324]/75 text-sky-300 border-sky-400/60'
@@ -236,7 +236,7 @@ export function TouchControls({
             <button
               type="button"
               onClick={onUseItem}
-              className="touch-joystick-zone w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-white/85 text-white flex items-center justify-center shadow-lg active:scale-90"
+              className="touch-power touch-joystick-zone w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-white/85 text-white flex items-center justify-center shadow-lg active:scale-90"
               style={{ backgroundColor: itemMeta.color }}
               aria-label={itemMeta.label}
             >
@@ -259,7 +259,7 @@ export function TouchControls({
               setFiring(false);
               onFire(false);
             }}
-            className={`touch-joystick-zone w-16 h-16 md:w-18 md:h-18 rounded-full border-2 border-white/85 flex items-center justify-center shadow-xl transition-transform ${
+            className={`touch-fire touch-joystick-zone w-16 h-16 md:w-18 md:h-18 rounded-full border-2 border-white/85 flex items-center justify-center shadow-xl transition-transform ${
               firing ? 'bg-red-500 scale-90' : 'bg-red-600/90'
             } text-white`}
             aria-label="إطلاق"

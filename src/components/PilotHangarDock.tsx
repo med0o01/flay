@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, DoorOpen, Eye, Mouse, PlaneTakeoff, Users, X } from 'lucide-react';
+import { Check, Copy, DoorOpen, Eye, Maximize2, Minimize2, Mouse, PlaneTakeoff, Users, X } from 'lucide-react';
 import { PILOTS, type PilotId, type PilotProfile, type RoomSummary } from '../../shared/gameData';
 
 interface Props {
@@ -13,6 +13,8 @@ interface Props {
   onRoomChange: (roomId: string, title?: string) => void;
   onOpenRooms: () => void;
   onEnterAirport: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
 }
 
 function StatBar({ label, value, colorClass }: { label: string; value: number; colorClass: string }) {
@@ -43,6 +45,8 @@ export function PilotHangarDock({
   onRoomChange,
   onOpenRooms,
   onEnterAirport,
+  isFullscreen,
+  onToggleFullscreen,
 }: Props) {
   const [sheetPilot, setSheetPilot] = useState<PilotProfile | null>(null);
   const [copied, setCopied] = useState(false);
@@ -76,6 +80,16 @@ export function PilotHangarDock({
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
+            onClick={onToggleFullscreen}
+            className="ow-panel hover:bg-slate-800 rounded-lg h-8 sm:h-9 w-8 sm:w-9 text-sky-300 flex items-center justify-center"
+            aria-label={isFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+            title={isFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenRooms}
             className="ow-panel hover:bg-slate-800 rounded-lg h-8 sm:h-9 px-2 sm:px-3 text-[11px] sm:text-xs font-display font-bold text-white flex items-center gap-1.5"
           >
@@ -92,7 +106,7 @@ export function PilotHangarDock({
       </header>
 
       {/* ALWAYS-VERTICAL PILOT SELECTION RAIL ON RIGHT EDGE (desktop, tablet, landscape phone & mobile) */}
-      <aside className="fixed top-2 bottom-2 right-2 sm:top-3 sm:bottom-3 sm:right-3 w-[166px] sm:w-[212px] md:w-[250px] lg:w-[292px] z-25 ow-panel-strong rounded-2xl p-2 sm:p-3 [@media(max-height:500px)]:p-2 shadow-2xl flex flex-col gap-1.5 sm:gap-2.5 [@media(max-height:500px)]:gap-1.5 ow-safe-top ow-safe-bottom ow-safe-right">
+      <aside className="hangar-pilot-rail fixed top-2 bottom-2 right-2 sm:top-3 sm:bottom-3 sm:right-3 w-[166px] sm:w-[212px] md:w-[250px] lg:w-[292px] z-25 ow-panel-strong rounded-2xl p-2 sm:p-3 [@media(max-height:500px)]:p-2 shadow-2xl flex flex-col gap-1.5 sm:gap-2.5 [@media(max-height:500px)]:gap-1.5 ow-safe-top ow-safe-bottom ow-safe-right">
         <div className="flex items-center justify-between border-b border-slate-700/70 pb-1">
           <span className="font-display font-bold text-[11px] sm:text-sm lg:text-base [@media(max-height:500px)]:text-xs text-white">
             قائمة الطيارين

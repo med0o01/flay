@@ -35,6 +35,29 @@ body,
   touch-action: manipulation;
 }
 
+.game-shell,
+.touch-joystick-zone {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game-shell {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  min-height: -webkit-fill-available;
+}
+
+@supports (-webkit-touch-callout: none) {
+  html,
+  body,
+  #root,
+  .game-shell {
+    height: 100%;
+    min-height: -webkit-fill-available;
+  }
+}
+
 .font-display {
   font-family: var(--font-display);
 }
@@ -104,4 +127,99 @@ body,
 .ow-scroll::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.35);
   border-radius: 9999px;
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  .hangar-pilot-rail {
+    top: max(6px, env(safe-area-inset-top)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .touch-stick {
+    width: 84px;
+    height: 84px;
+  }
+
+  .touch-stick-ring {
+    width: 58px;
+    height: 58px;
+  }
+
+  .touch-stick-knob {
+    width: 38px;
+    height: 38px;
+  }
+
+  .touch-combat {
+    width: 48px;
+    height: 48px;
+  }
+
+  .touch-fire {
+    width: 62px;
+    height: 62px;
+  }
+
+  .touch-altitude,
+  .touch-utility {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch-power {
+    width: 46px;
+    height: 46px;
+  }
+
+  .hangar-pilot-rail {
+    width: 144px !important;
+  }
+
+  /* The open aircraft stage is more important than a duplicate selected-pilot card on phones. */
+  .hangar-pilot-rail ~ div.fixed {
+    display: none !important;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .hangar-pilot-rail {
+    width: 128px !important;
+    padding: 6px !important;
+  }
+
+  .touch-stick {
+    width: 76px;
+    height: 76px;
+  }
+
+  .touch-stick-ring {
+    width: 52px;
+    height: 52px;
+  }
+
+  .touch-stick-knob {
+    width: 34px;
+    height: 34px;
+  }
+
+  .touch-combat {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch-fire {
+    width: 58px;
+    height: 58px;
+  }
+
+  .touch-altitude,
+  .touch-utility {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch-power {
+    width: 42px;
+    height: 42px;
+  }
 }

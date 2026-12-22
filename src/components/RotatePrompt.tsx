@@ -5,21 +5,36 @@ interface Props {
   onDismiss: () => void;
 }
 
+type IOSNavigator = Navigator & {
+  standalone?: boolean;
+};
+
+function isIOSDevice(): boolean {
+  return /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+};
+
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void>;
+};
+
 export function RotatePrompt({ onDismiss }: Props) {
   const [locking, setLocking] = useState(false);
+  const ios = isIOSDevice();
+  const standalone = Boolean((navigator as IOSNavigator).standalone);
 
   const handleEnterLandscape = async () => {
     setLocking(true);
     try {
-      const root = document.documentElement as HTMLElement & {
-        webkitRequestFullscreen?: () => Promise<void>;
-      };
-      if (!document.fullscreenElement) {
-        if (root.requestFullscreen) {
-          await root.requestFullscreen();
-        } else if (root.webkitRequestFullscreen) {
-          await root.webkitRequestFullscreen();
-        }
+      const fullDocument = document as FullscreenDocument;
+      const root = document.documentElement as FullscreenElement;
+      if (!fullDocument.fullscreenElement && !fullDocument.webkitFullscreenElement) {
+        if (root.requestFullscreen) await root.requestFullscreen();
+        else if (root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
       }
     } catch {
       // Fullscreen may be blocked by browser policy
@@ -53,6 +68,11 @@ export function RotatePrompt({ onDismiss }: Props) {
           <p className="text-xs text-slate-300 leading-relaxed">
             اللعب بالعرض يمنحك رؤية أوسع للفضاء وتحكماً أسهل وأوضح بالأزرار.
           </p>
+          {ios && !standalone && (
+            <p className="text-[11px] text-sky-200/90 leading-relaxed">
+              على سفاري: اضغط مشاركة ← «إضافة إلى الشاشة الرئيسية» لفتح اللعبة بدون شريط المتصفح.
+            </p>
+          )}
         </div>
 
         <button
